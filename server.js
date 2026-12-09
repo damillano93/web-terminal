@@ -212,12 +212,14 @@ function sanitizedShellEnv() {
 const net = require("net");
 const childProcess = require("child_process");
 const PTY_HOST = require("./pty-host");
+const PUSH = require("./push");
 
 class HostClient {
   constructor() {
     this.sock = null;
     this.buf = "";
     this.rid = 0;
+    this.seq = 0;
     this.pending = new Map();
     this.ready = this.connect();
   }
@@ -286,12 +288,17 @@ class HostClient {
       if (!line) continue;
       let msg;
       try { msg = JSON.parse(line); } catch (_) { continue; }
+      // One counter over replies and data alike: the host answers in stream
+      // order, so a snapshot reply stamped N already contains every data
+      // event stamped below N and none above it.
+      const seq = ++this.seq;
       if (msg.rid != null) {
         const p = this.pending.get(msg.rid);
+        msg._seq = seq;
         if (p) { this.pending.delete(msg.rid); p(msg); }
       } else if (msg.ev === "data") {
         const s = sessions.get(msg.id);
-        if (s) s.onData(msg.d);
+        if (s) s.onData(msg.d, seq);
       } else if (msg.ev === "exit") {
         const s = sessions.get(msg.id);
         if (s) s.onExit(msg.exitCode, msg.signal);
@@ -329,6 +336,27 @@ const host = new HostClient();
 const OUTPUT_COALESCE_MS = 6;
 const OUTPUT_FLUSH_BYTES = 64 * 1024;
 
+// ---------------------------------------------------------------------------
+// Flow control for slow links (mosh's idea, over a WebSocket).
+//
+// Compression does not save a slow link: when output is produced faster than
+// the link carries it (Claude Code redrawing, a build log), it queues up in
+// this process, in Cloudflare and in the phone's network, and the screen — and
+// every keystroke's echo behind it — falls seconds behind and keeps falling.
+//
+// So a client that speaks "flow" acknowledges what it has received, and at
+// most FLOW_WINDOW characters are ever in flight. Past that, output is no
+// longer streamed: this process keeps a headless copy of the screen, and once
+// the link drains it sends the CURRENT screen (plus the lines that scrolled
+// past, up to RESYNC_SCROLLBACK_MAX) instead of everything in between. The
+// screen is then never more than about one window behind, whatever the speed.
+// ---------------------------------------------------------------------------
+const FLOW_WINDOW = parseInt(process.env.WEB_TERMINAL_FLOW_WINDOW || "", 10) || 48 * 1024;
+const RESYNC_SCROLLBACK_MAX = 500;
+const MIRROR_SCROLLBACK = 1000;
+const { Terminal: HeadlessTerminal } = require("@xterm/headless");
+const { SerializeAddon } = require("@xterm/addon-serialize");
+
 class Session {
   constructor(meta) {
     this.id = meta.id;
@@ -341,7 +369,25 @@ class Session {
     this.exitInfo = meta.exitInfo || null;
     this.ws = null;
     this.inputLine = "";
+    // What the attached page last reported: is this terminal on screen and
+    // the window focused? Only then is a push redundant.
+    this.visible = false;
+    this.flow = null;          // per-attachment flow state, see attach()
+    this.watcher = new PUSH.Watcher((title, body) => this.pushNotify(title, body));
     if (this.exited) this.scheduleCleanup();
+  }
+
+  // Something worth a notification happened in this terminal. The page shows
+  // its own while someone is looking; a push is for when nobody is.
+  pushNotify(title, body) {
+    if (!PUSH.enabled() || !PUSH.count(this.owner)) return;
+    if (this.ws && this.ws.readyState === 1 && this.visible) return;
+    const now = Date.now();
+    if (this._pushAt && now - this._pushAt < PUSH.MIN_GAP_MS) return;
+    this._pushAt = now;
+    PUSH.send(this.owner, { title, body, tag: "wt-" + this.id, topic: "wt" + this.id.slice(0, 20), url: "/" })
+      .then((r) => audit("push_sent", { id: this.id, owner: this.owner, ...r }))
+      .catch(() => {});
   }
 
   static async spawn(id, { cols, rows, cwd }, owner) {
@@ -357,9 +403,17 @@ class Session {
   // as dozens of small chunks, and one frame instead of dozens saves headers,
   // JSON wrapping and round trips on a slow link. A lone keystroke echo goes
   // out after at most OUTPUT_COALESCE_MS, which is not noticeable.
-  onData(d) {
+  onData(d, seq) {
     this.lastDataAt = Date.now();
+    try { this.watcher.scan(d); } catch (_) {}
+    const f = this.flow;
+    if (f) {
+      if (f.pending) f.pending.push([seq, d]);
+      else if (f.mirror) f.mirror.write(d);
+    }
     if (!this.ws || this.ws.readyState !== 1) return;
+    // Behind: the mirror has it; the resync will show its result.
+    if (f && f.behind) return;
     this._out = (this._out || "") + d;
     if (this._out.length >= OUTPUT_FLUSH_BYTES) return this.flushOutput();
     if (!this._outTimer) this._outTimer = setTimeout(() => this.flushOutput(), OUTPUT_COALESCE_MS);
@@ -369,9 +423,75 @@ class Session {
     if (this._outTimer) { clearTimeout(this._outTimer); this._outTimer = null; }
     const d = this._out;
     this._out = "";
-    if (d && this.ws && this.ws.readyState === 1) {
-      try { this.ws.send(JSON.stringify({ t: "d", d })); } catch (_) {}
+    if (!d || !this.ws || this.ws.readyState !== 1) return;
+    const f = this.flow;
+    if (f && f.mirror) {
+      if (f.hold) { this._out = d; return; }          // a resync is being built
+      if (f.sent - f.acked > FLOW_WINDOW) {           // link saturated: skip ahead
+        f.behind = true;
+        f.stalls++;
+        return;
+      }
     }
+    try { this.ws.send(JSON.stringify({ t: "d", d })); } catch (_) {}
+    if (f && f.mirror) {
+      f.sent += d.length;
+      this.markSent(f);
+    }
+  }
+
+  // Remember where the client's screen is, as a marker on the top line of the
+  // mirror's viewport, so a resync knows how many lines scrolled past unseen.
+  markSent(f) {
+    const m = f.mirror;
+    m.write("", () => {
+      if (this.flow !== f || m.buffer.active.type !== "normal") return;
+      const mk = m.registerMarker(-m.buffer.active.cursorY);
+      if (!mk) return;
+      if (f.mark) f.mark.dispose();
+      f.mark = mk;
+    });
+  }
+
+  onAck(n) {
+    const f = this.flow;
+    if (!f || !Number.isFinite(n)) return;
+    f.acked = Math.max(f.acked, Math.min(n, f.sent));
+    if (f.behind && f.sent - f.acked <= FLOW_WINDOW / 2) this.resync(f);
+  }
+
+  // Replace the client's stale screen with the mirror's current one.
+  resync(f) {
+    const ws = this.ws, m = f.mirror;
+    f.behind = false;
+    f.hold = true;       // output from now on is newer than the snapshot: queue it
+    this._out = "";      // everything before now is in the mirror
+    m.write("", () => {
+      if (this.flow !== f || this.ws !== ws) return;
+      let skipped = 0;
+      if (m.buffer.active.type === "normal") {
+        const top = m.buffer.active.baseY;
+        skipped = f.mark && !f.mark.isDisposed && f.mark.line >= 0 ? Math.max(0, top - f.mark.line) : RESYNC_SCROLLBACK_MAX;
+      }
+      const scrollback = Math.min(skipped, RESYNC_SCROLLBACK_MAX);
+      let d = "";
+      try { d = f.serializer.serialize({ scrollback }); } catch (_) {}
+      try { ws.send(JSON.stringify({ t: "resync", d, skipped })); } catch (_) {}
+      f.sent += d.length;
+      f.resyncs++;
+      f.hold = false;
+      this.markSent(f);
+      if (this._out) this.flushOutput();
+    });
+  }
+
+  dropFlow() {
+    const f = this.flow;
+    this.flow = null;
+    if (!f) return;
+    if (f.stalls || f.resyncs) audit("flow_summary", { id: this.id, owner: this.owner, stalls: f.stalls, resyncs: f.resyncs, sent: f.sent });
+    try { f.mark && f.mark.dispose(); } catch (_) {}
+    try { f.mirror && f.mirror.dispose(); } catch (_) {}
   }
 
   onExit(exitCode, signal) {
@@ -393,14 +513,31 @@ class Session {
 
   // The exact screen (with scrollback, colours, alternate screen and modes),
   // rebuilt by the host's mirror, instead of replaying raw output.
-  async attach(ws) {
+  async attach(ws, flow) {
     if (this.ws && this.ws !== ws) {
       this.ws._wtReplacedAt = Date.now();
       try { this.ws.close(4001, "replaced by new connection"); } catch (_) {}
     }
     this.ws = ws;
-    let snap = "";
-    try { snap = (await host.call({ op: "snapshot", id: this.id })).d || ""; } catch (_) {}
+    this.dropFlow();
+    // The mirror starts from the same snapshot the client gets; data that
+    // reaches us while it is being fetched is held and replayed by stamp.
+    const f = flow ? { pending: [], mirror: null, serializer: null, mark: null,
+      sent: 0, acked: 0, behind: false, hold: false, stalls: 0, resyncs: 0 } : null;
+    this.flow = f;
+    let snap = "", snapSeq = 0;
+    try { const r = await host.call({ op: "snapshot", id: this.id }); snap = r.d || ""; snapSeq = r._seq || 0; } catch (_) {}
+    if (f && this.flow === f) {
+      const m = new HeadlessTerminal({ cols: this.cols, rows: this.rows, scrollback: MIRROR_SCROLLBACK, allowProposedApi: true });
+      const ser = new SerializeAddon();
+      m.loadAddon(ser);
+      if (snap) m.write(snap);
+      for (const [seq, d] of f.pending) if (seq > snapSeq) m.write(d);
+      f.pending = null;
+      f.mirror = m;
+      f.serializer = ser;
+      this.markSent(f);
+    }
     if (this.ws !== ws) return;
     try { ws.send(JSON.stringify({ t: "snap", d: snap })); } catch (_) {}
     if (this.exited) {
@@ -413,12 +550,15 @@ class Session {
       if (this._outTimer) { clearTimeout(this._outTimer); this._outTimer = null; }
       this._out = "";
       this.ws = null;
+      this.visible = false;
+      this.dropFlow();
     }
   }
 
   resize(cols, rows) {
     this.cols = cols;
     this.rows = rows;
+    if (this.flow && this.flow.mirror) { try { this.flow.mirror.resize(cols, rows); } catch (_) {} }
     if (!this.exited) host.send({ op: "resize", id: this.id, cols, rows });
   }
 
@@ -479,6 +619,7 @@ class Session {
     this._destroyed = true;
     sessions.delete(this.id);
     audit("session_destroy", { id: this.id, owner: this.owner, reason });
+    this.dropFlow();
     host.send({ op: "kill", id: this.id });
     if (this.ws && this.ws.readyState === 1) {
       try { this.ws.close(4002, "session destroyed"); } catch (_) {}
@@ -1248,7 +1389,10 @@ app.get("/api/lan-key", requireAuth, (req, res) => {
   res.set("Cache-Control", "no-store").json({ key: LAN_KEY });
 });
 
-app.get("/api/lan-proof", requireAuth, (req, res) => {
+// No requireAuth here: the app probes with a cookie-less session before it has
+// logged in on the LAN origin, and the proof (an HMAC of the caller's nonce)
+// reveals nothing about the key. Using the shell still needs a login.
+app.get("/api/lan-proof", (req, res) => {
   const n = String(req.query.n || "");
   if (!/^[0-9a-f]{32,128}$/.test(n)) return res.status(400).json({ error: "bad nonce" });
   const proof = crypto.createHmac("sha256", Buffer.from(LAN_KEY, "hex")).update(n).digest("hex");
@@ -1286,6 +1430,59 @@ app.post("/api/prefs", requireAuth, prefsBodyParser, (req, res) => {
   prefs.set(me, next);
   persistPrefs();
   res.json(next);
+});
+
+// ---------------------------------------------------------------------------
+// API: client boot errors (the reporter in app.html). Logged, nothing else.
+// ---------------------------------------------------------------------------
+let clientErrWindow = { at: 0, n: 0 };
+app.post("/api/client-error", requireAuth, express.text({ limit: "8kb", type: "*/*" }), (req, res) => {
+  const now = Date.now();
+  if (now - clientErrWindow.at > 60000) clientErrWindow = { at: now, n: 0 };
+  if (++clientErrWindow.n <= 30) {
+    audit("client_error", { me: currentUser(req), ua: String(req.headers["user-agent"] || "").slice(0, 160),
+      msg: String(req.body || "").slice(0, 2000) });
+  }
+  res.status(204).end();
+});
+
+// ---------------------------------------------------------------------------
+// API: Web Push subscriptions (see push.js)
+// ---------------------------------------------------------------------------
+const pushBodyParser = express.json({ limit: "8kb" });
+
+app.get("/api/push", requireAuth, (req, res) => {
+  const me = currentUser(req);
+  res.json({ enabled: PUSH.enabled(), key: PUSH.publicKey(), count: PUSH.count(me) });
+});
+
+app.post("/api/push/subscribe", requireAuth, pushBodyParser, (req, res) => {
+  if (!PUSH.enabled()) return res.status(503).json({ error: "push unavailable" });
+  const me = currentUser(req);
+  const body = req.body || {};
+  if (!PUSH.subscribe(me, body.subscription, body.label)) return res.status(400).json({ error: "bad subscription" });
+  const host = String(req.headers.host || "");
+  if (isHttps(req) && /^[A-Za-z0-9.\-:]+$/.test(host)) PUSH.setSubjectFromOrigin("https://" + host);
+  audit("push_subscribe", { owner: me, label: String(body.label || "").slice(0, 80), count: PUSH.count(me) });
+  res.json({ ok: true, count: PUSH.count(me) });
+});
+
+app.post("/api/push/unsubscribe", requireAuth, pushBodyParser, (req, res) => {
+  const me = currentUser(req);
+  const endpoint = req.body && typeof req.body.endpoint === "string" ? req.body.endpoint : "";
+  const removed = endpoint ? PUSH.unsubscribe(me, endpoint) : false;
+  if (removed) audit("push_unsubscribe", { owner: me, count: PUSH.count(me) });
+  res.json({ ok: true, removed, count: PUSH.count(me) });
+});
+
+app.post("/api/push/test", requireAuth, async (req, res) => {
+  const me = currentUser(req);
+  try {
+    const r = await PUSH.send(me, { title: "Web Terminal", body: "Notifications enabled", tag: "wt-test", url: "/" });
+    res.json({ ok: true, ...r });
+  } catch (e) {
+    res.status(500).json({ error: String(e && e.message || e) });
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -1488,7 +1685,7 @@ app.ws("/ws/term", async (ws, req) => {
   try {
     ws.send(JSON.stringify({ t: "session", id: session.id, fresh, cols: session.cols, rows: session.rows }));
   } catch (_) {}
-  await session.attach(ws);
+  await session.attach(ws, req.query.flow === "1");
 
   let chain = Promise.resolve();
   const process1 = async (raw) => {
@@ -1513,6 +1710,10 @@ app.ws("/ws/term", async (ws, req) => {
       session.destroy("client-kill");
     } else if (msg.t === "ping") {
       try { ws.send(JSON.stringify({ t: "pong" })); } catch (_) {}
+    } else if (msg.t === "ack") {
+      if (session.ws === ws) session.onAck(Number(msg.n));
+    } else if (msg.t === "vis") {
+      if (session.ws === ws) session.visible = !!msg.v;
     }
   };
   handler = (raw) => { chain = chain.then(() => process1(raw)).catch(() => {}); };

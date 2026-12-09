@@ -69,6 +69,42 @@
   }
 })();
 </script>
+<script>
+/* Boot error reporter. If app.js throws (or never finishes booting) on some
+   browser, send the error to the server log and show it on the page, so a
+   blank screen on a phone can be diagnosed without a cable and Web Inspector. */
+(function () {
+  var sent = 0;
+  function report(msg) {
+    if (sent++ > 5) return;
+    msg = String(msg || "").slice(0, 2000);
+    try {
+      fetch("/api/client-error", { method: "POST", credentials: "include", keepalive: true,
+        headers: { "content-type": "text/plain" }, body: msg });
+    } catch (e) {}
+    if (window.__WT_BOOTED__) return;
+    try {
+      var d = document.getElementById("wt-boot-error") || document.createElement("pre");
+      d.id = "wt-boot-error";
+      d.style.cssText = "position:fixed;left:8px;right:8px;bottom:8px;z-index:9999;max-height:45vh;overflow:auto;" +
+        "white-space:pre-wrap;font:12px ui-monospace,monospace;background:#300;color:#fbb;padding:10px;border-radius:8px;";
+      d.textContent = (d.textContent ? d.textContent + "\n\n" : "") + msg;
+      (document.body || document.documentElement).appendChild(d);
+    } catch (e) {}
+  }
+  window.addEventListener("error", function (e) {
+    var t = e.target;
+    if (t && t !== window && (t.src || t.href)) { report("failed to load " + (t.src || t.href)); return; }
+    report((e.message || "error") + " @ " + (e.filename || "") + ":" + (e.lineno || "") + ":" + (e.colno || "") +
+      (e.error && e.error.stack ? "\n" + e.error.stack : ""));
+  }, true);
+  window.addEventListener("unhandledrejection", function (e) {
+    var r = e.reason;
+    report("unhandled rejection: " + (r && (r.stack || r.message) || r));
+  });
+  setTimeout(function () { if (!window.__WT_BOOTED__) report("app did not finish booting in 15 s"); }, 15000);
+})();
+</script>
 <link rel="stylesheet" href="/style.css" />
 <link rel="stylesheet" href="/lib/xterm.css" />
 <link rel="stylesheet" href="/fonts/fonts.css" />
@@ -76,7 +112,7 @@
 <body>
   <div class="tabs-bar" id="tabs-bar">
     <div class="tabs-list" id="tabs-list"></div>
-    <button class="tab-add" id="tab-add" title="New tab" aria-label="New tab"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button class="tab-add" id="tab-add" title="New tab" aria-label="New tab"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
     <button class="menu-fab" id="menu-fab" aria-label="Menu" title="Menu">
       <span></span><span></span><span></span>
     </button>
@@ -92,7 +128,7 @@
   <!-- The only way out of zen mode that does not require knowing a shortcut.
        Rendered always, shown only in zen (see .zen rules in style.css) — with no
        tab bar and no pane bar on screen, a discoverable exit is not optional. -->
-  <button id="zen-exit" type="button" aria-label="Exit zen mode" title="Exit zen mode (Cmd/Ctrl+Shift+Z)"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg></button>
+  <button id="zen-exit" type="button" aria-label="Exit zen mode" title="Exit zen mode (Cmd/Ctrl+Shift+Z)"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg></button>
 
   <div id="menu-root"></div>
 

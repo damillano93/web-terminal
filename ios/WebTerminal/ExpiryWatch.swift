@@ -27,10 +27,10 @@ enum ExpiryWatch {
 
         let when = DateFormatter.localizedString(from: expiry, dateStyle: .medium, timeStyle: .short)
         let alert = UIAlertController(
-            title: left > 0 ? "La app caduca pronto" : "La app ha caducado",
-            message: "Caduca el \(when). Conecta el dispositivo al Mac y ejecuta scripts/ios-build.sh para renovarla.",
+            title: left > 0 ? "The app expires soon" : "The app has expired",
+            message: "It expires on \(when). Connect the device to the Mac and run scripts/ios-build.sh to renew it.",
             preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Entendido", style: .default))
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             if vc.presentedViewController == nil { vc.present(alert, animated: true) }
         }
@@ -43,8 +43,8 @@ enum ExpiryWatch {
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
             guard granted else { return }
             let content = UNMutableNotificationContent()
-            content.title = "Terminal caduca mañana"
-            content.body = "Conecta el dispositivo al Mac y ejecuta scripts/ios-build.sh."
+            content.title = "Terminal expires tomorrow"
+            content.body = "Connect the device to the Mac and run scripts/ios-build.sh."
             let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fireAt)
             let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
             center.add(UNNotificationRequest(identifier: "expiry", content: content, trigger: trigger))

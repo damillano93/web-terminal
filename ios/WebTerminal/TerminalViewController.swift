@@ -91,15 +91,15 @@ final class TerminalViewController: UIViewController, WKNavigationDelegate, WKUI
 
     /// Ask which web-terminal to open. Shown by itself on the first launch
     /// when the build carries no server; the answer is saved for good
-    /// (Preferences.save) and only asked again from "Cambiar servidor…".
+    /// (Preferences.save) and only asked again from "Change server…".
     private func askServer(typed: String? = nil, invalid: Bool = false) {
         guard presentedViewController == nil else { return }
         let first = Preferences.needsSetup
         let intro = first
-            ? "Escribe la dirección de tu web-terminal. Se guarda en este equipo y no se vuelve a pedir."
-            : "Escribe la dirección del web-terminal al que conectarse."
-        let alert = UIAlertController(title: first ? "¿A qué servidor te conectas?" : "Cambiar servidor",
-                                      message: invalid ? "Esa dirección no es válida. Ejemplo: terminal.example.com" : intro,
+            ? "Enter the address of your web-terminal. It is saved on this device and not asked again."
+            : "Enter the address of the web-terminal to connect to."
+        let alert = UIAlertController(title: first ? "Which server do you connect to?" : "Change server",
+                                      message: invalid ? "That address is not valid. Example: terminal.example.com" : intro,
                                       preferredStyle: .alert)
         alert.addTextField { field in
             field.placeholder = "terminal.example.com"
@@ -109,8 +109,8 @@ final class TerminalViewController: UIViewController, WKNavigationDelegate, WKUI
             field.autocorrectionType = .no
             field.clearButtonMode = .whileEditing
         }
-        if !first { alert.addAction(UIAlertAction(title: "Cancelar", style: .cancel)) }
-        let ok = UIAlertAction(title: "Conectar", style: .default) { [weak self, weak alert] _ in
+        if !first { alert.addAction(UIAlertAction(title: "Cancel", style: .cancel)) }
+        let ok = UIAlertAction(title: "Connect", style: .default) { [weak self, weak alert] _ in
             guard let self else { return }
             let text = alert?.textFields?.first?.text ?? ""
             guard let url = Preferences.serverURL(from: text) else {
@@ -366,24 +366,24 @@ final class TerminalViewController: UIViewController, WKNavigationDelegate, WKUI
             return c
         }
         var cmds: [UIKeyCommand] = [
-            key("t", .command, "Nueva tab", #selector(newTab)),
-            key("w", .command, "Cerrar tab", #selector(closeTab)),
-            key("d", .command, "Dividir a la derecha", #selector(splitRight)),
-            key("d", [.command, .shift], "Dividir hacia abajo", #selector(splitDown)),
-            key("f", .command, "Buscar", #selector(findInTerminal)),
-            key("k", .command, "Limpiar", #selector(clear)),
-            key("p", .command, "Comandos", #selector(palette)),
-            key(UIKeyCommand.inputUpArrow, .command, "Comando anterior", #selector(promptUp)),
-            key(UIKeyCommand.inputDownArrow, .command, "Comando siguiente", #selector(promptDown)),
-            key("r", [.command, .shift], "Recargar", #selector(reload)),
-            key(",", [.command, .shift], "Cambiar servidor…", #selector(changeServer)),
+            key("t", .command, "New tab", #selector(newTab)),
+            key("w", .command, "Close tab", #selector(closeTab)),
+            key("d", .command, "Split right", #selector(splitRight)),
+            key("d", [.command, .shift], "Split down", #selector(splitDown)),
+            key("f", .command, "Find", #selector(findInTerminal)),
+            key("k", .command, "Clear", #selector(clear)),
+            key("p", .command, "Commands", #selector(palette)),
+            key(UIKeyCommand.inputUpArrow, .command, "Previous command", #selector(promptUp)),
+            key(UIKeyCommand.inputDownArrow, .command, "Next command", #selector(promptDown)),
+            key("r", [.command, .shift], "Reload", #selector(reload)),
+            key(",", [.command, .shift], "Change server…", #selector(changeServer)),
         ]
         // The Mac has File → New Window (⌘N) already.
-        if !mac { cmds.append(key("n", [.command, .shift], "Nueva ventana", #selector(newWindow))) }
+        if !mac { cmds.append(key("n", [.command, .shift], "New window", #selector(newWindow))) }
         // Same action for all nine: the menu bar needs each told apart, which the
         // propertyList (the tab number) does.
         for n in 1...9 {
-            let c = UIKeyCommand(title: n == 9 ? "Última tab" : "Tab \(n)", action: #selector(switchTab(_:)),
+            let c = UIKeyCommand(title: n == 9 ? "Last tab" : "Tab \(n)", action: #selector(switchTab(_:)),
                                  input: "\(n)", modifierFlags: .command, propertyList: n)
             c.wantsPriorityOverSystemBehavior = true
             cmds.append(c)
@@ -466,14 +466,14 @@ final class TerminalViewController: UIViewController, WKNavigationDelegate, WKUI
     private func showRetry(_ error: Error) {
         let ns = error as NSError
         if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return }
-        let alert = UIAlertController(title: "No se pudo conectar",
+        let alert = UIAlertController(title: "Could not connect",
                                       message: error.localizedDescription, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Reintentar", style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: "Retry", style: .default) { [weak self] _ in
             guard let self else { return }
             self.loadWorkspace(self.workspaceID)
         })
-        // A mistyped server would otherwise leave nothing but "Reintentar".
-        alert.addAction(UIAlertAction(title: "Cambiar servidor…", style: .default) { [weak self] _ in
+        // A mistyped server would otherwise leave nothing but "Retry".
+        alert.addAction(UIAlertAction(title: "Change server…", style: .default) { [weak self] _ in
             DispatchQueue.main.async { self?.askServer() }
         })
         present(alert, animated: true)
@@ -490,7 +490,7 @@ final class TerminalViewController: UIViewController, WKNavigationDelegate, WKUI
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
         let a = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "Cancelar", style: .cancel) { _ in completionHandler(false) })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(false) })
         a.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler(true) })
         present(a, animated: true)
     }
@@ -500,7 +500,7 @@ final class TerminalViewController: UIViewController, WKNavigationDelegate, WKUI
                  completionHandler: @escaping (String?) -> Void) {
         let a = UIAlertController(title: nil, message: prompt, preferredStyle: .alert)
         a.addTextField { $0.text = defaultText }
-        a.addAction(UIAlertAction(title: "Cancelar", style: .cancel) { _ in completionHandler(nil) })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(nil) })
         a.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler(a.textFields?.first?.text) })
         present(a, animated: true)
     }
@@ -515,13 +515,13 @@ private final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
-/// Home-screen quick actions: "Nueva tab" plus the first tabs by name.
+/// Home-screen quick actions: "New tab" plus the first tabs by name.
 enum QuickActions {
     static let newTab = "webterminal.newtab"
     static let openTab = "webterminal.tab"
 
     static func update(workspace: String?, tabs: [[String: Any]]) {
-        var items = [UIApplicationShortcutItem(type: newTab, localizedTitle: "Nueva tab", localizedSubtitle: nil,
+        var items = [UIApplicationShortcutItem(type: newTab, localizedTitle: "New tab", localizedSubtitle: nil,
                                                icon: UIApplicationShortcutIcon(systemImageName: "plus"), userInfo: nil)]
         for t in tabs.prefix(3) {
             guard let id = t["id"] as? Int, let name = t["name"] as? String else { continue }

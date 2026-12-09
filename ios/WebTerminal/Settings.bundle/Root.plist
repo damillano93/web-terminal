@@ -7,38 +7,38 @@
 	<array>
 		<dict>
 			<key>Type</key><string>PSGroupSpecifier</string>
-			<key>Title</key><string>Seguridad</string>
+			<key>Title</key><string>Security</string>
 		</dict>
 		<dict>
 			<key>Type</key><string>PSToggleSwitchSpecifier</string>
-			<key>Title</key><string>Bloquear con Face ID</string>
+			<key>Title</key><string>Lock with Face ID</string>
 			<key>Key</key><string>lock_enabled</string>
 			<key>DefaultValue</key><true/>
 		</dict>
 		<dict>
 			<key>Type</key><string>PSMultiValueSpecifier</string>
-			<key>Title</key><string>Bloquear tras</string>
+			<key>Title</key><string>Lock after</string>
 			<key>Key</key><string>lock_after</string>
 			<key>DefaultValue</key><integer>5</integer>
 			<key>Titles</key>
-			<array><string>Inmediatamente</string><string>1 minuto</string><string>5 minutos</string><string>15 minutos</string><string>1 hora</string></array>
+			<array><string>Immediately</string><string>1 minute</string><string>5 minutes</string><string>15 minutes</string><string>1 hour</string></array>
 			<key>Values</key>
 			<array><integer>0</integer><integer>1</integer><integer>5</integer><integer>15</integer><integer>60</integer></array>
 		</dict>
 		<dict>
 			<key>Type</key><string>PSGroupSpecifier</string>
-			<key>Title</key><string>Red local</string>
-			<key>FooterText</key><string>En casa, la app se conecta directamente al servidor (más rápido) tras comprobar que es el tuyo. Fuera, usa la dirección pública.</string>
+			<key>Title</key><string>Local network</string>
+			<key>FooterText</key><string>At home, the app connects straight to the server (faster) after checking it is yours. Elsewhere it uses the public address.</string>
 		</dict>
 		<dict>
 			<key>Type</key><string>PSToggleSwitchSpecifier</string>
-			<key>Title</key><string>Conexión directa en casa</string>
+			<key>Title</key><string>Direct connection at home</string>
 			<key>Key</key><string>lan_auto</string>
 			<key>DefaultValue</key><true/>
 		</dict>
 		<dict>
 			<key>Type</key><string>PSTextFieldSpecifier</string>
-			<key>Title</key><string>Dirección local</string>
+			<key>Title</key><string>Local address</string>
 			<key>Key</key><string>lan_url</string>
 			<key>DefaultValue</key><string></string>
 			<key>KeyboardType</key><string>URL</string>
@@ -47,8 +47,8 @@
 		</dict>
 		<dict>
 			<key>Type</key><string>PSGroupSpecifier</string>
-			<key>Title</key><string>Servidor</string>
-			<key>FooterText</key><string>Vacío: elección automática (local en casa, pública fuera). Una URL aquí fija siempre ese servidor.</string>
+			<key>Title</key><string>Server</string>
+			<key>FooterText</key><string>Empty: automatic (local at home, public elsewhere). A URL here always uses that server.</string>
 		</dict>
 		<dict>
 			<key>Type</key><string>PSTextFieldSpecifier</string>

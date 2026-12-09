@@ -17,7 +17,7 @@ final class LockController {
         cover.isHidden = true
 
         var cfg = UIButton.Configuration.filled()
-        cfg.title = "Desbloquear"
+        cfg.title = "Unlock"
         cfg.image = UIImage(systemName: "faceid")
         cfg.imagePadding = 8
         cfg.cornerStyle = .capsule
@@ -71,7 +71,7 @@ final class LockController {
         // No Face ID / passcode configured on the device: nothing to check against.
         guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else { unlock(); return }
         authenticating = true
-        ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Desbloquear la terminal") { ok, _ in
+        ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock the terminal") { ok, _ in
             DispatchQueue.main.async {
                 self.authenticating = false
                 if ok { self.unlock() }

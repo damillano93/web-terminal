@@ -290,10 +290,10 @@ class TerminalWindow(Gtk.ApplicationWindow):
         if self.error_dialog:
             return
         d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.WARNING,
-                              buttons=Gtk.ButtonsType.NONE, text="No se pudo conectar")
+                              buttons=Gtk.ButtonsType.NONE, text="Could not connect")
         d.format_secondary_text("%s\n\n%s" % (self.app.server, message))
-        d.add_button("Cambiar servidor…", 1)
-        d.add_button("Reintentar", 2)
+        d.add_button("Change server…", 1)
+        d.add_button("Retry", 2)
         d.set_default_response(2)
         self.error_dialog = d
 
@@ -543,11 +543,11 @@ class App(Gtk.Application):
 
     def ask_server(self, parent):
         first = not self.server
-        d = Gtk.Dialog(title="¿A qué servidor te conectas?" if first else "Cambiar servidor",
+        d = Gtk.Dialog(title="Which server do you connect to?" if first else "Change server",
                        transient_for=parent, modal=True)
         if not first:
-            d.add_button("Cancelar", Gtk.ResponseType.CANCEL)
-        d.add_button("Conectar", Gtk.ResponseType.OK)
+            d.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        d.add_button("Connect", Gtk.ResponseType.OK)
         d.set_default_response(Gtk.ResponseType.OK)
         box = d.get_content_area()
         box.set_spacing(10)
@@ -555,8 +555,8 @@ class App(Gtk.Application):
         label = Gtk.Label(xalign=0)
         label.set_line_wrap(True)
         label.set_max_width_chars(48)
-        intro = ("Escribe la dirección de tu web-terminal. Se guarda en este equipo y no se vuelve a pedir."
-                 if first else "Escribe la dirección del web-terminal al que conectarse.")
+        intro = ("Enter the address of your web-terminal. It is saved on this computer and not asked again."
+                 if first else "Enter the address of the web-terminal to connect to.")
         label.set_text(intro)
         entry = Gtk.Entry()
         entry.set_placeholder_text("terminal.example.com")
@@ -576,7 +576,7 @@ class App(Gtk.Application):
                 return
             url = server_url_from(entry.get_text())
             if not url:
-                label.set_markup("<b>Esa dirección no es válida.</b> Ejemplo: terminal.example.com")
+                label.set_markup("<b>That address is not valid.</b> Example: terminal.example.com")
                 return
             dlg.destroy()
             self.set_server(url)

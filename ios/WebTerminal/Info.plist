@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleDevelopmentRegion</key><string>es</string>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
 	<key>CFBundleDisplayName</key><string>$(WT_DISPLAY_NAME)</string>
 	<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
@@ -16,20 +16,20 @@
 	<key>WTServerURL</key><string>$(WT_SERVER_URL)</string>
 	<!-- The same server on the home network; used only after it proves its identity (ConnectionManager). -->
 	<key>WTLanURL</key><string>$(WT_LAN_URL)</string>
-	<key>NSLocalNetworkUsageDescription</key><string>Para conectarse directamente al servidor cuando estás en casa, más rápido que por internet.</string>
+	<key>NSLocalNetworkUsageDescription</key><string>To connect straight to the server when you are at home, faster than over the internet.</string>
 	<!-- http to localhost / LAN addresses (server_url = http://127.0.0.1:7681 on the Mac mini). -->
 	<key>NSAppTransportSecurity</key>
 	<dict><key>NSAllowsLocalNetworking</key><true/></dict>
-	<key>NSFaceIDUsageDescription</key><string>Para desbloquear la terminal.</string>
+	<key>NSFaceIDUsageDescription</key><string>To unlock the terminal.</string>
 	<key>UIApplicationShortcutItems</key>
 	<array>
 		<dict>
 			<key>UIApplicationShortcutItemType</key><string>webterminal.newtab</string>
-			<key>UIApplicationShortcutItemTitle</key><string>Nueva tab</string>
+			<key>UIApplicationShortcutItemTitle</key><string>New tab</string>
 			<key>UIApplicationShortcutItemIconSymbolName</key><string>plus</string>
 		</dict>
 	</array>
-	<key>NSCameraUsageDescription</key><string>Para subir una foto a la terminal con el botón de imagen.</string>
+	<key>NSCameraUsageDescription</key><string>To upload a photo to the terminal with the image button.</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key><string>LaunchBackground</string>

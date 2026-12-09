@@ -76,9 +76,6 @@ system of its own, nothing to host besides one Node process.
 - Command palette with saved commands, per account.
 - Audit log of sessions (typed text is not recorded unless you ask for it).
 
-> The interface labels are currently in Spanish ("Nueva tab", "Guardar
-> comando"…). This README and the code are in English.
-
 ## Quick start
 
 Requires **Node ≥ 20** on macOS or Linux, or Docker. Windows is untested.

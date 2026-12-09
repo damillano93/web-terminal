@@ -443,9 +443,9 @@ main#root { flex: 1 1 auto; min-height: 0; display: flex; }
   position: relative;
 }
 .pane-body .term-host { width: 100%; height: 100%; }
-.pane-body .term-host .xterm,
-.pane-body .term-host .xterm-viewport,
-.pane-body .term-host .xterm-screen { width: 100% !important; height: 100% !important; }
+/* Only the outer element: since xterm 6 the screen sits inside a scrollable
+   wrapper that xterm sizes itself, and forcing it to 100% collapsed it to 0. */
+.pane-body .term-host .xterm { width: 100% !important; height: 100% !important; }
 .pane-body .term-host canvas { display: block; }
 /* Floats over the terminal: in the layout it resized the terminal every time
    it appeared ("Copiado"), which moved the text under the selection. */
@@ -526,7 +526,7 @@ main#root { flex: 1 1 auto; min-height: 0; display: flex; }
      desktop, however narrow      → hover:hover → hidden */
 #keybar { display: none; }
 
-@media (hover: none) { #keybar { display: block; } }
+@media (hover: none), (any-pointer: coarse) and (max-width: 600px), (any-pointer: coarse) and (max-height: 500px) { #keybar { display: block; } }
 
 #keybar {
   flex: 0 0 auto;
@@ -592,11 +592,11 @@ main#root { flex: 1 1 auto; min-height: 0; display: flex; }
 
 /* Landscape on a phone is only ~430px tall; two rows at full height would eat a
    fifth of the screen. */
-@media (hover: none) and (max-width: 420px) {
+@media (hover: none) and (max-width: 420px), (any-pointer: coarse) and (max-width: 420px) {
   .keybar-group.start .keybar-handle-btn span,
   .keybar-group.end .keybar-handle-btn span { display: none; }
 }
-@media (hover: none) and (max-height: 500px) {
+@media (hover: none) and (max-height: 500px), (any-pointer: coarse) and (max-height: 500px) {
   .keybar-handle { height: 24px; }
   .keybar-handle-btn { height: 22px; }
   .keybar-key { height: 28px; font-size: 0.72em; }
@@ -605,7 +605,7 @@ main#root { flex: 1 1 auto; min-height: 0; display: flex; }
 
 /* body already pays safe-area-inset-bottom; with the bar present it would be
    paid twice and leave a gap under the keys. */
-@media (hover: none) { body { padding-bottom: 0; } }
+@media (hover: none), (any-pointer: coarse) and (max-width: 600px), (any-pointer: coarse) and (max-height: 500px) { body { padding-bottom: 0; } }
 
 /* ---- Zen mode -------------------------------------------------------- */
 /* Hides every piece of chrome so the terminal owns the whole viewport. On an
@@ -648,7 +648,7 @@ main#root { flex: 1 1 auto; min-height: 0; display: flex; }
 /* Everything here keys off (hover: none) rather than a width breakpoint: the
    problem is the input device, not the screen size. An iPad Pro in landscape is
    wider than most laptops and still cannot hover. */
-@media (hover: none) {
+@media (hover: none), (any-pointer: coarse) and (max-width: 600px), (any-pointer: coarse) and (max-height: 500px) {
   /* These controls are opacity:0 until :hover on desktop, which on touch means
      they simply do not exist. Reveal them permanently. */
   .tab-close { opacity: 0.7; }
@@ -687,6 +687,7 @@ main#root { flex: 1 1 auto; min-height: 0; display: flex; }
   .pane-body .term-host,
   .pane-body .term-host .xterm,
   .pane-body .term-host .xterm-viewport,
+  .pane-body .term-host .xterm-scrollable-element,
   .pane-body .term-host .xterm-screen {
     touch-action: pan-y;
     overscroll-behavior: contain;
@@ -725,6 +726,10 @@ main#root { flex: 1 1 auto; min-height: 0; display: flex; }
 .xterm .xterm-viewport::-webkit-scrollbar-track { background: transparent; }
 .xterm .xterm-viewport::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
 .xterm .xterm-viewport::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+/* xterm 6 draws its own scrollbar (VS Code's) instead of the native one. */
+.xterm .xterm-scrollable-element > .scrollbar > .slider { background: var(--border-strong) !important; border-radius: 4px; }
+.xterm .xterm-scrollable-element > .scrollbar > .slider:hover,
+.xterm .xterm-scrollable-element > .scrollbar > .slider.active { background: var(--muted) !important; }
 
 /* Context menu (right-click / long-press on a terminal; iOS app and touch). */
 .ctx-menu {
@@ -792,11 +797,20 @@ main#root { flex: 1 1 auto; min-height: 0; display: flex; }
 /* ---- Compact layout ------------------------------------------------------ */
 .pane-status.quiet { display: none; }
 
-/* Key bar controls live in the tab bar (touch only). */
-.tabbar-tools { display: none; }
+/* Key bar controls live in the tab bar. Off touch only the keys button shows,
+   so the bar can be asked for anywhere. */
+.tabbar-tools { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; margin-left: 4px; }
+.tabbar-tool {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 28px; border-radius: 7px; border: 0;
+  background: transparent; color: var(--muted); cursor: pointer;
+}
+.tabbar-tool:hover, .tabbar-tool.on { color: var(--accent); background: var(--bg-elev-2); }
+.tabbar-tools .tabbar-tool:not(#keybar-toggle) { display: none; }
+:root.keybar-force #keybar { display: block; }
 #keybar.collapsed { display: none !important; }
-@media (hover: none) {
-  .tabbar-tools { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; margin-left: 4px; }
+@media (hover: none), (any-pointer: coarse) and (max-width: 600px), (any-pointer: coarse) and (max-height: 500px) {
+  .tabbar-tools .tabbar-tool:not(#keybar-toggle) { display: inline-flex; }
   .tabbar-tool {
     display: inline-flex; align-items: center; justify-content: center;
     width: 36px; height: 30px; border-radius: 7px; border: 0;
@@ -833,4 +847,158 @@ main#root { flex: 1 1 auto; min-height: 0; display: flex; }
 .wt-predict {
   position: absolute; z-index: 3; pointer-events: none; white-space: pre;
   opacity: 0.6; text-decoration: underline dotted; text-underline-offset: 3px;
+}
+
+/* "Seleccionar texto": the buffer as real text, for native touch selection. */
+.text-select {
+  position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column;
+  background: var(--bg); color: var(--fg);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.text-select-bar {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+  border-bottom: 1px solid var(--border); font-family: var(--font-sans); font-size: 0.85em;
+}
+.text-select-bar span { flex: 1; color: var(--muted); }
+.text-select-bar button {
+  display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px;
+  background: var(--bg-elev-2); color: inherit; border: 1px solid var(--border);
+  border-radius: 8px; font: inherit;
+}
+.text-select-body {
+  flex: 1; margin: 0; padding: 10px 12px; overflow: auto; -webkit-overflow-scrolling: touch;
+  white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.35;
+  -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
+}
+.text-select-body a { color: var(--accent); }
+
+/* ===========================================================================
+   OpenMono look (after openmono.com): monospace chrome, square corners, 1px
+   hairlines, flat surfaces, text tabs with the current one underlined. Only
+   shape, weight and type change here — every colour still comes from the
+   active theme's variables, so Gogh palettes and e-ink keep working.
+   Delete this block to get the rounded look back.
+   =========================================================================== */
+@font-face {
+  font-family: "OpenMono"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url(/openmono/OpenMono-Regular-latin.woff2) format("woff2");
+}
+@font-face {
+  font-family: "OpenMono"; font-style: normal; font-weight: 500 700; font-display: swap;
+  src: url(/openmono/OpenMono-Medium-latin.woff2) format("woff2");
+}
+:root {
+  /* The chrome is set in the same face as the site; the terminal keeps its
+     own font from the Appearance picker (--term-font). */
+  --font-sans: "OpenMono", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+/* Square everything that had a radius. The tab dot and theme swatches are
+   left out on purpose: they are marks, not boxes. */
+.tab, .tab-close, .tab-add, .menu-fab, .menu-fab span,
+.menu-popover, .menu-popover button, .menu-popover .row, .menu-popover .kbd,
+.modal-card, .modal-btn, .sess-row, .sess-tag, .sess-kill,
+.bg-drop, .bg-thumb, .ap-select, .ap-search, .ap-chip, .ap-theme,
+.pane, .pane-status, .pane-bar button, .pane-search, .pane-search input, .pane-search button,
+.keybar-key, .keybar-handle-btn, .tabbar-tool, #zen-exit,
+.ctx-menu, .ctx-menu button, .wt-toast, .palette, .palette-item, .palette-item .pdel,
+.text-select-bar button, .tab.drop-before::before, .tab.drop-after::after,
+.pane.drop-target .pane-body::after,
+.xterm .xterm-viewport::-webkit-scrollbar-thumb,
+.xterm .xterm-scrollable-element > .scrollbar > .slider { border-radius: 0 !important; }
+
+/* Flat: a hairline carries the edge, not a shadow or a blur. */
+.modal-card, .menu-popover, .ctx-menu, .wt-toast, .palette, .pane-search { box-shadow: none; }
+.menu-popover, .ctx-menu, .palette, .modal-card { border-color: var(--border-strong); }
+.modal-bg { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.modal-card h2 { font-weight: 500; }
+
+/* ---- Tab bar: a row of cells split by hairlines --------------------------- */
+.tabs-bar { height: calc(26px + env(safe-area-inset-top) + var(--wt-top-extra, 0px)); padding-left: 0; padding-right: 0; }
+.tabs-list { gap: 0; }
+.tab {
+  margin-top: 0; top: 0;
+  /* Little room after the ✕: it is the tab's last item, and the hairline
+     right after it already closes the cell. */
+  padding: 0 6px 0 14px; gap: 6px;
+  font-size: 12px; font-weight: 400; letter-spacing: 0;
+  border: 0; border-right: 1px solid var(--border);
+  transition: color 0.1s;
+}
+.tab:hover:not(.active) { background: transparent; color: var(--fg); transition-duration: 0s; }
+.tab.active {
+  background: var(--bg); color: var(--fg);
+  border: 0; border-right: 1px solid var(--border);
+  /* Sits on the bar's bottom line so the tab opens into its terminal. */
+  margin-bottom: -1px; padding-bottom: 1px;
+}
+.tab.active .tab-name { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.3em; }
+.tab-close { width: 16px; height: 16px; }
+.tab-close:hover { background: var(--bg-elev-2); color: var(--error); }
+.tab-dot { width: 6px; height: 6px; border-radius: 0; }
+
+/* Running: a quadrant-block spinner, the ▘▝▗▖ glyph art of openmono.com drawn
+   in CSS. A faint 2x2 block with one lit quadrant stepping clockwise — no
+   font glyph, so it looks the same whatever the system has installed. */
+.tab-dot.running {
+  position: relative; width: 8px; height: 8px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  animation: none;
+}
+.tab-dot.running::before {
+  content: ""; position: absolute; left: 0; top: 0;
+  width: 4px; height: 4px; background: var(--accent);
+  animation: wt-quad 0.8s steps(1, end) infinite;
+}
+@keyframes wt-quad {
+  0%   { transform: translate(0, 0); }    /* ▘ */
+  25%  { transform: translate(4px, 0); }  /* ▝ */
+  50%  { transform: translate(4px, 4px); }/* ▗ */
+  75%  { transform: translate(0, 4px); }  /* ▖ */
+}
+@media (prefers-reduced-motion: reduce) { .tab-dot.running::before { animation: none; } }
+
+/* + and the menu are cells too, at the right end, each behind a hairline. */
+.tab-add, .menu-fab {
+  margin-top: 0; align-self: stretch; height: auto;
+  width: 32px; padding: 0;
+  border: 0; border-left: 1px solid var(--border);
+  background: transparent; opacity: 1; color: var(--muted);
+}
+.tab-add:hover, .menu-fab:hover, .menu-fab.open { background: var(--bg-elev-2); color: var(--fg); border-color: var(--border); }
+.menu-fab { gap: 3px; }
+.menu-fab span { width: 12px; height: 1px; background: currentColor; }
+
+/* ---- Panes: a grid of hairlines instead of floating rounded cards ---------- */
+.pane { margin: 0; border: 1px solid transparent; }
+.pane.active, .pane.touch-active { box-shadow: none; border-color: transparent; }
+.split .pane.active { border-color: var(--pane-active); }
+.split > .gutter {
+  flex-basis: 5px;
+  background: linear-gradient(var(--border), var(--border)) center / 1px 100% no-repeat;
+}
+.split.col > .gutter { background-size: 100% 1px; }
+.split > .gutter:hover, .split > .gutter.active {
+  background: linear-gradient(var(--accent), var(--accent)) center / 1px 100% no-repeat;
+}
+.split.col > .gutter:hover, .split.col > .gutter.active { background-size: 100% 1px; }
+.pane.drop-target { box-shadow: none; }
+.pane.drop-target .pane-body::after { border-width: 1px; }
+
+/* ---- Lists, inputs and buttons ------------------------------------------ */
+.menu-popover { padding: 0; }
+.menu-popover .sep { margin: 0; }
+.ap-theme:hover { transform: none; }
+.ap-theme.on { box-shadow: inset 0 0 0 1px var(--accent); }
+.ap-chip.on { text-decoration: underline; text-underline-offset: 0.3em; }
+.bg-drop { border-width: 1px; }
+.modal-btn { font-weight: 500; }
+.sess-row, .palette-item { gap: 12px; }
+
+@media (hover: none), (any-pointer: coarse) and (max-width: 600px), (any-pointer: coarse) and (max-height: 500px) {
+  .tabs-bar { height: calc(32px + env(safe-area-inset-top)); }
+  .tab { min-width: 72px; padding: 0 4px 0 12px; gap: 4px; font-size: 13px; }
+  .tab-close { width: 24px; height: 24px; }
+  .tab-add, .menu-fab { width: 42px; height: auto; }
+  .pane { margin: 0; }
 }

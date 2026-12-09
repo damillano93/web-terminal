@@ -9,7 +9,7 @@
 // Safari only registers a worker on a secure context, so this file is simply
 // never used over the plain-http Tailscale path. app.js checks for that.
 
-const CACHE = "wt-static-v3";
+const CACHE = "wt-static-v4";
 
 // Only assets the server stamps with ?v=<mtime>, plus the hashed files esbuild
 // emits into /lib/. A new build changes the URL, so a cached entry can never
@@ -72,4 +72,34 @@ self.addEventListener("message", (e) => {
   if (e.data === "wt:clear-cache") {
     e.waitUntil(caches.delete(CACHE));
   }
+});
+
+// Web Push from the server (push.js): a terminal needs you and no page of
+// this app is looking at it. Safari revokes the subscription of a site that
+// receives a push without showing a notification, so always show one.
+self.addEventListener("push", (e) => {
+  let p = {};
+  try { p = e.data ? e.data.json() : {}; } catch (_) { p = { title: e.data ? e.data.text() : "" }; }
+  const title = String(p.title || "Web Terminal").slice(0, 200);
+  e.waitUntil(self.registration.showNotification(title, {
+    body: String(p.body || "").slice(0, 400),
+    tag: p.tag || "wt",
+    renotify: true,
+    icon: "/icons/icon-192.png",
+    badge: "/icons/icon-192.png",
+    data: { url: typeof p.url === "string" && p.url.startsWith("/") ? p.url : "/" },
+  }));
+});
+
+// Tapping it brings back the open app (or opens it).
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || "/";
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const w of wins) {
+      if (new URL(w.url).origin === self.location.origin && "focus" in w) return w.focus();
+    }
+    return self.clients.openWindow(url);
+  })());
 });

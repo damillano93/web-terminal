@@ -11,7 +11,9 @@ import GOGH_THEMES from "./gogh-themes.json";
 // ---------------------------------------------------------------------------
 // UI icons — one stroke style everywhere instead of Unicode/emoji glyphs, which
 // render differently on every OS (and as colour emoji on iOS). Paths follow
-// Lucide (https://lucide.dev, ISC licence), 24×24, stroked with currentColor.
+// Lucide (https://lucide.dev, ISC licence), 24×24, stroked with currentColor,
+// redrawn square-cornered and drawn thin (openmono.com style): a hairline,
+// square caps and mitred joins, so the icons match the 1px square chrome.
 // ---------------------------------------------------------------------------
 const ICON_PATHS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -23,36 +25,40 @@ const ICON_PATHS = {
   arrowDown: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
   arrowLeft: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
   arrowRight: '<path d="M5 12h14M12 5l7 7-7 7"/>',
-  enter: '<path d="M20 4v7a4 4 0 0 1-4 4H4M9 10l-5 5 5 5"/>',
+  enter: '<path d="M20 4v11H4M9 10l-5 5 5 5"/>',
   keyboardHide: '<rect x="2" y="2" width="20" height="13" rx="2"/><path d="M6 6h.01M10 6h.01M14 6h.01M18 6h.01M7 11h10M9 19l3 3 3-3"/>',
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
-  clipboard: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
+  clipboard: '<rect x="8" y="2" width="8" height="4"/><path d="M16 4h4v18H4V4h4"/>',
   command: '<path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/>',
   bell: '<path d="M10.27 21a2 2 0 0 0 3.46 0M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33"/>',
   play: '<path d="M6 3l14 9-14 9z"/>',
   rows: '<rect x="3" y="5" width="18" height="6" rx="1.5"/><rect x="3" y="13" width="18" height="6" rx="1.5"/>',
   keyboard: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/>',
-  copy: '<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  copy: '<rect x="8" y="8" width="14" height="14"/><path d="M4 16H2V2h14v2"/>',
   paperclip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
-  maximize: '<path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/>',
+  maximize: '<path d="M8 3H3v5M21 8V3h-5M3 16v5h5M16 21h5v-5"/>',
   minimize: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
   window: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 8h20M6 4v4M10 4v4"/>',
   history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/>',
   palette: '<path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/>',
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/>',
-  page: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M10 13H8M16 17H8"/>',
+  page: '<path d="M14 2H4v20h16V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
   pencil: '<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5zM15 5l4 4"/>',
   splitRight: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18"/>',
   splitDown: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18"/>',
-  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+  download: '<path d="M21 15v6H3v-6M7 10l5 5 5-5M12 15V3"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
-  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+  logout: '<path d="M9 21H3V3h6M16 17l5-5-5-5M21 12H9"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',
 };
+// Square corners for every <rect>, whatever the path table above says.
+for (const k in ICON_PATHS) ICON_PATHS[k] = ICON_PATHS[k].replace(/ rx="[^"]*"/g, "");
 function icon(name, size) {
   const px = size || 16;
+  // 1.5 units of a 24-unit box: about 1px at 16px, the weight of the chrome's borders.
   return '<svg class="ic" width="' + px + '" height="' + px + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
-    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICON_PATHS[name] || "") + "</svg>";
+    'stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">' + (ICON_PATHS[name] || "") + "</svg>";
 }
 
 let RENDERER = "xterm.js";
@@ -529,6 +535,12 @@ function isBrokenMouseReport(d) {
 // iOS keyboard buries two layers deep and a shell needs constantly. Both rows
 // are eight wide on purpose — with flex:1 keys, a 7 and an 8 row would render at
 // visibly different widths.
+// A finger-driven screen. hover:none alone misses an iPhone with
+// AssistiveTouch, a paired mouse or "Request Desktop Website" (Safari then
+// reports hover), so a coarse pointer on a phone-sized screen counts too.
+// Keep in step with the media queries in style.css.
+const TOUCH_MQ = "(hover: none), (any-pointer: coarse) and (max-width: 600px), (any-pointer: coarse) and (max-height: 500px)";
+
 const KEYBAR_ROWS = [
   // The four arrows form an inverted-T: ↑ sits directly above ↓, with ← and →
   // flanking it, so the cluster reads as a real d-pad instead of scattered
@@ -675,20 +687,40 @@ let hwKeyboard = false;
 // "Show keys" tapped while a physical keyboard is in use: leave them alone
 // until the on-screen keyboard has come and gone.
 let hwOverride = false;
-try { hwKeyboard = localStorage.getItem(KEYBAR_HW_KEY) === "1"; } catch (_) {}
+// Only on a tablet: on a phone the guess misfires (keys from the on-screen
+// keyboard can carry a code while it is still animating in) and the bar then
+// stays hidden for good. A phone with a real keyboard can hide it by hand.
+const HW_KEYBOARD_GUESS = Math.min(screen.width, screen.height) >= 600;
+try {
+  hwKeyboard = HW_KEYBOARD_GUESS && localStorage.getItem(KEYBAR_HW_KEY) === "1";
+  if (!HW_KEYBOARD_GUESS) localStorage.removeItem(KEYBAR_HW_KEY);
+} catch (_) {}
 
-function keybarHidden() { return keybarCollapsed || hwKeyboard; }
+// Shown on request anywhere (desktop, the Mac/Linux apps, a phone the media
+// queries miss): the tab bar's keys button is on every device.
+const KEYBAR_FORCE_KEY = "wt.keybar.force.v1";
+let keybarForced = false;
+try { keybarForced = localStorage.getItem(KEYBAR_FORCE_KEY) === "1"; } catch (_) {}
+function setKeybarForced(on) {
+  keybarForced = !!on;
+  try { localStorage.setItem(KEYBAR_FORCE_KEY, keybarForced ? "1" : "0"); } catch (_) {}
+}
+
+function keybarHidden() {
+  return keybarCollapsed || hwKeyboard || (!keybarForced && !window.matchMedia(TOUCH_MQ).matches);
+}
 
 function applyKeybarCollapsed() {
   const bar = document.getElementById("keybar");
   if (!bar) return;
   const hidden = keybarHidden();
   bar.classList.toggle("collapsed", hidden);
+  document.documentElement.classList.toggle("keybar-force", !hidden);
   const h = document.getElementById("keybar-toggle");
   if (h) {
     h.classList.toggle("on", !hidden);
-    h.setAttribute("aria-label", hidden ? "Mostrar teclas" : "Ocultar teclas");
-    h.title = hidden ? "Mostrar teclas (esc, ctrl, flechas…)" : "Ocultar teclas";
+    h.setAttribute("aria-label", hidden ? "Show keys" : "Hide keys");
+    h.title = hidden ? "Show keys (esc, ctrl, arrows…)" : "Hide keys";
   }
   // The terminal just gained or lost ~76px.
   requestAnimationFrame(() =>
@@ -718,8 +750,10 @@ function toggleKeybar() {
     hwOverride = hwKeyboard;
     hwKeyboard = false;
     try { localStorage.setItem(KEYBAR_HW_KEY, "0"); } catch (_) {}
+    setKeybarForced(true);
     setKeybarCollapsed(false);
   } else {
+    setKeybarForced(false);
     setKeybarCollapsed(true);
   }
 }
@@ -742,7 +776,7 @@ function setTerminalInputMode(none) {
 }
 
 function installHwKeyboardWatch() {
-  if (!window.matchMedia("(hover: none)").matches) return;
+  if (!window.matchMedia(TOUCH_MQ).matches || !HW_KEYBOARD_GUESS) return;
   window.addEventListener("keydown", (e) => {
     if (!e.isTrusted || !e.code || e.code === "Unidentified") return;
     if (document.documentElement.classList.contains("kb-open")) return;
@@ -771,14 +805,14 @@ function installKeyBar() {
     b.setAttribute("aria-label", label);
     return b;
   };
-  const toggle = tool("rows", "Mostrar teclas");
+  const toggle = tool("rows", "Show keys");
   toggle.id = "keybar-toggle";
-  const paletteBtn = tool("command", "Comandos, tabs y acciones");
+  const paletteBtn = tool("command", "Commands, tabs and actions");
   paletteBtn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); openPalette(); });
   // Attach: a phone has no drag & drop and iOS will not paste an image into a
   // web page reliably, so pick from Photos/Files instead.
-  const attachBtn = tool("paperclip", "Subir una imagen y escribir su ruta");
-  const hideKb = tool("keyboardHide", "Ocultar el teclado");
+  const attachBtn = tool("paperclip", "Upload an image and type its path");
+  const hideKb = tool("keyboardHide", "Hide the keyboard");
   const picker = document.createElement("input");
   picker.type = "file";
   picker.accept = "image/*";
@@ -968,7 +1002,7 @@ function installViewportFit() {
 // tabindex="-1" does not affect VoiceOver, which walks the accessibility tree
 // rather than the tab order, so the controls stay reachable either way.
 function installSingleFocusable() {
-  if (!window.matchMedia("(hover: none)").matches) return;
+  if (!window.matchMedia(TOUCH_MQ).matches) return;
 
   const SEL = 'button, [href], [tabindex]:not([tabindex="-1"]), select, input';
 
@@ -1160,6 +1194,23 @@ function cssEscape(s) {
 // differs by platform: Option on macOS (needs macOptionClickForcesSelection),
 // Shift elsewhere.
 const IS_MAC = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "");
+// Phones and tablets have no Cmd/Ctrl to hold, so there a plain tap opens a link.
+const IS_TOUCH = window.matchMedia(TOUCH_MQ).matches;
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+function linkClickOk(e) { return IS_TOUCH || (IS_MAC ? e.metaKey : e.ctrlKey); }
+// Where the copy really happens matters on iOS: Safari allows
+// navigator.clipboard.writeText() inside a tap and it does not steal focus
+// (the hidden-textarea route raises the keyboard). Elsewhere keep the single
+// execCommand path explained above.
+function copyText(text) {
+  if (!text) return;
+  if (IS_IOS && !IS_NATIVE && navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).catch(() => copyToClipboard(text));
+    return;
+  }
+  copyToClipboard(text);
+}
 
 // ---------------------------------------------------------------------------
 // Workspace = multiple tabs, each with its own layout tree of Splits + Panes.
@@ -1321,8 +1372,8 @@ class Pane {
   hintIfMouseGrabbed(dragged, hadOverride) {
     if (!this.mouseGrab || !dragged || hadOverride) return;
     if (this.term && this.term.hasSelection && this.term.hasSelection()) return;
-    const key = IS_MAC ? "⌥ Option" : "Mayús";
-    this.flashStatus(`Esta app usa el ratón · mantén ${key} y arrastra para seleccionar`, false, 4000);
+    const key = IS_MAC ? "⌥ Option" : "Shift";
+    this.flashStatus(`This app uses the mouse · hold ${key} and drag to select`, false, 4000);
   }
 
   // Put xterm.js back into "plain shell" mode without touching the scrollback:
@@ -1363,11 +1414,11 @@ class Pane {
       this.term.loadAddon(new A.WebLinks((e, uri) => {
         // Plain click would fight selection and TUIs with mouse tracking;
         // require the platform modifier, like native terminals do.
-        if (!(IS_MAC ? e.metaKey : e.ctrlKey)) return;
+        if (!linkClickOk(e)) return;
         openLink(uri);
       }, {
         // Say how to open it: plain click selects, like any terminal.
-        hover: () => { this.host.title = (IS_MAC ? "⌘" : "Ctrl") + "+clic para abrir el enlace"; },
+        hover: () => { if (!IS_TOUCH) this.host.title = (IS_MAC ? "⌘" : "Ctrl") + "+click to open the link"; },
         leave: () => { this.host.title = ""; },
       }));
     } catch (_) {}
@@ -1402,7 +1453,7 @@ class Pane {
           // that made the app copy usually still counts as user activation.
           if (!ok) ok = copyToClipboard(text);
           pane.flashStatus(
-            ok ? `Copiado por la app · ${text.length} caracteres` : "La app quiso copiar, pero el navegador no lo permitió",
+            ok ? `Copied by the app · ${text.length} characters` : "The app tried to copy, but the browser blocked it",
             !ok,
           );
         },
@@ -1493,14 +1544,41 @@ class Pane {
           scheduleTabRender();
           if (was && took > LONG_COMMAND_MS) {
             const ok = !this.lastExit;
-            notify(this, `${was} ${ok ? "terminó" : "falló (" + this.lastExit + ")"}`,
-              `Tardó ${fmtDuration(took)}`, false);
+            notify(this, `${was} ${ok ? "finished" : "failed (" + this.lastExit + ")"}`,
+              `Took ${fmtDuration(took)}`, false);
           }
         }
         return true;
       });
-      this.term.onBell(() => { if (!this.isOnScreen()) notify(this, "Campana", "", false); });
+      this.term.onBell(() => { if (!this.isOnScreen()) notify(this, "Bell", "", false); });
     } catch (_) {}
+  }
+
+  // Acknowledge received output (flow control): every 8K characters, or
+  // shortly after the last message, so the server always learns we caught up.
+  countRx(ws, d) {
+    if (!d || ws !== this.ws) return;
+    this._rx += d.length;
+    const send = () => {
+      this._ackTimer = null;
+      if (this.ws !== ws || ws.readyState !== WebSocket.OPEN || this._rx === this._rxAcked) return;
+      this._rxAcked = this._rx;
+      try { ws.send(JSON.stringify({ t: "ack", n: this._rx })); } catch (_) {}
+    };
+    if (this._rx - this._rxAcked >= 8192) { clearTimeout(this._ackTimer); send(); }
+    else if (!this._ackTimer) this._ackTimer = setTimeout(send, 100);
+  }
+
+  // The server sends a Web Push only for terminals nobody is watching, so it
+  // has to be told. "Watching" = on screen and, outside the apps (whose focus
+  // is unreliable), the window has focus.
+  reportVisibility() {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const v = this.isOnScreen() && (IS_NATIVE || document.hasFocus());
+    if (this._visSent === v) return;
+    this._visSent = v;
+    try { ws.send(JSON.stringify({ t: "vis", v })); } catch (_) {}
   }
 
   // Visible right now: its tab is the active one and the page is in front.
@@ -1622,7 +1700,7 @@ class Pane {
 
   // Whole buffer (scrollback included) as a standalone HTML page, colours kept.
   exportHtml() {
-    if (!this.serializer) { this.flashStatus("Exportar no está disponible con este renderer", true); return; }
+    if (!this.serializer) { this.flashStatus("Export is not available with this renderer", true); return; }
     let html;
     try { html = this.serializer.serializeAsHTML({ includeGlobalBackground: true }); } catch (_) { return; }
     const doc = "<!doctype html><meta charset=\"utf-8\"><title>web-terminal export</title>" +
@@ -1634,7 +1712,7 @@ class Pane {
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-    this.flashStatus("Terminal exportada como HTML", false, 2500);
+    this.flashStatus("Terminal exported as HTML", false, 2500);
   }
 
   // GPU rendering is far smoother for TUIs (Claude Code, htop), but the WebGL
@@ -1676,13 +1754,13 @@ class Pane {
   async uploadImages(files) {
     const imgs = [...files].filter((f) => f && /^image\//.test(f.type));
     if (!imgs.length) {
-      this.flashStatus("Solo se pueden soltar imágenes (png, jpg, gif, webp, heic)", true, 3000);
+      this.flashStatus("Only images can be dropped (png, jpg, gif, webp, heic)", true, 3000);
       return;
     }
     const paths = [];
     for (let i = 0; i < imgs.length; i++) {
       const f = imgs[i];
-      this.flashStatus(`Subiendo imagen ${i + 1}/${imgs.length}…`, false, 60000);
+      this.flashStatus(`Uploading image ${i + 1}/${imgs.length}…`, false, 60000);
       try {
         const r = await fetch("/api/upload", {
           method: "POST",
@@ -1694,13 +1772,13 @@ class Pane {
         if (!r.ok || !j.path) throw new Error(j.error || `HTTP ${r.status}`);
         paths.push(j.path);
       } catch (err) {
-        this.flashStatus(`No se pudo subir la imagen: ${err.message}`, true, 4000);
+        this.flashStatus(`Could not upload the image: ${err.message}`, true, 4000);
         return;
       }
     }
     try { this.term.paste(paths.join(" ") + " "); } catch (_) {}
     try { this.term.focus(); } catch (_) {}
-    this.flashStatus(paths.length === 1 ? `Imagen lista · ${paths[0]}` : `${paths.length} imágenes listas`, false, 3000);
+    this.flashStatus(paths.length === 1 ? `Image ready · ${paths[0]}` : `${paths.length} images ready`, false, 3000);
   }
 
   installImageDrop() {
@@ -1757,7 +1835,7 @@ class Pane {
   // Ctrl+F belongs to the shell). Enter = next, Shift+Enter = previous.
   openSearch() {
     if (!this.search) {
-      this.flashStatus("Búsqueda no disponible con este renderer", true);
+      this.flashStatus("Search is not available with this renderer", true);
       return;
     }
     if (this.searchEl) {
@@ -1769,15 +1847,15 @@ class Pane {
     box.className = "pane-search";
     const input = document.createElement("input");
     input.type = "search";
-    input.placeholder = "Buscar…";
-    input.setAttribute("aria-label", "Buscar en el terminal");
+    input.placeholder = "Find…";
+    input.setAttribute("aria-label", "Find in terminal");
     input.autocapitalize = "off";
     input.spellcheck = false;
     const count = document.createElement("span");
     count.className = "pane-search-count";
     const prev = btn("icon:chevronUp", "Anterior (Shift+Enter)", () => run(false));
     const next = btn("icon:chevronDown", "Siguiente (Enter)", () => run(true));
-    const close = btn("icon:x", "Cerrar (Esc)", () => this.closeSearch());
+    const close = btn("icon:x", "Close (Esc)", () => this.closeSearch());
     box.append(input, count, prev, next, close);
     this.host.parentElement.appendChild(box);
     this.searchEl = box;
@@ -1825,7 +1903,7 @@ class Pane {
       allowTransparency: true,    // required for rgba theme.background to render see-through
       scrollback: 5000,
       convertEol: false,
-      windowsMode: false,
+
       // Full-screen TUIs (vim, htop, less) turn on mouse tracking, and then the
       // terminal hands drags to the app instead of selecting text. On macOS
       // xterm only lets Option+drag override that, and only with this enabled —
@@ -1835,8 +1913,8 @@ class Pane {
       // asks with confirm(), which the iOS/Mac app never shows: links did
       // nothing there. Same rule as plain URLs: Cmd/Ctrl+click opens.
       linkHandler: {
-        activate: (e, uri) => { if (IS_MAC ? e.metaKey : e.ctrlKey) openLink(uri); },
-        hover: () => { if (this.host) this.host.title = (IS_MAC ? "⌘" : "Ctrl") + "+clic para abrir el enlace"; },
+        activate: (e, uri) => { if (linkClickOk(e)) openLink(uri); },
+        hover: () => { if (this.host && !IS_TOUCH) this.host.title = (IS_MAC ? "⌘" : "Ctrl") + "+click to open the link"; },
         leave: () => { if (this.host) this.host.title = ""; },
         allowNonHttpProtocols: false,
       },
@@ -1850,6 +1928,7 @@ class Pane {
     fontReady(currentFont()).then(() => this.refreshFont());
     this.hardenInputElement();
     this.installDragRepair();
+    this.installWheelScroll();
     try { this.term.focus(); } catch (_) {}
 
     // Watch drags so we can explain a selection that never happens.
@@ -1894,6 +1973,19 @@ class Pane {
           return false;
         }
 
+        // Option+←/→ jumps a word. xterm 5 did this itself (ESC b / ESC f on
+        // a Mac, Ctrl+arrow elsewhere); xterm 6 dropped it and sends
+        // ESC[1;3D, which zsh does not bind, so it printed junk instead.
+        if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && e.altKey &&
+            !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+          if (e.type === "keydown") {
+            e.preventDefault();
+            const left = e.key === "ArrowLeft";
+            this.sendInput(IS_MAC ? (left ? "\x1bb" : "\x1bf") : (left ? "\x1b[1;5D" : "\x1b[1;5C"));
+          }
+          return false;
+        }
+
         if (e.type !== "keydown") return true;
 
         // The phone key bar's CTRL/ALT are sticky: they arm here and apply to
@@ -1924,7 +2016,7 @@ class Pane {
         // Say what happened. A copy that silently does nothing is the worst
         // outcome: you only find out when you paste somewhere else.
         this.flashStatus(
-          ok ? `Copiado · ${text.length} caracteres` : "No se pudo copiar",
+          ok ? `Copied · ${text.length} characters` : "Could not copy",
           !ok,
         );
         e.preventDefault();
@@ -2006,6 +2098,11 @@ class Pane {
     }
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     let url = `${proto}//${location.host}/ws/term?cols=${this.lastCols}&rows=${this.lastRows}`;
+    // Flow control (see server.js): we acknowledge output, and on a saturated
+    // link the server skips to the current screen. ?noflow on the page URL
+    // turns it off, for comparing.
+    if (!/[?&]noflow\b/.test(location.search)) url += "&flow=1";
+    this._rx = 0; this._rxAcked = 0;
     if (this.sessionId) url += `&session=${encodeURIComponent(this.sessionId)}`;
     else if (this.initialCwd) url += `&cwd=${encodeURIComponent(this.initialCwd)}`;
     this.setStatus(this.sessionId ? "reattaching…" : "connecting…");
@@ -2018,6 +2115,8 @@ class Pane {
       this.setStatus("connected");
       this._reconnectAttempts = 0;
       try { ws.send(JSON.stringify({ t: "r", cols: this.lastCols, rows: this.lastRows })); } catch (_) {}
+      this._visSent = null;
+      this.reportVisibility();
       this._pingSentAt = Date.now();
       try { ws.send(JSON.stringify({ t: "ping" })); } catch (_) {}
       // Keepalive: send ping every 25s so Cloudflare's idle timeout (~100s) doesn't kill us.
@@ -2088,7 +2187,21 @@ class Pane {
           this.trackMouseGrab(m.d);
           this.term.write(m.d);
         }
+      } else if (m.t === "resync" && this.term) {
+        // The link could not keep up and the server skipped ahead: replace the
+        // stale screen with the current one. The lines that scrolled past
+        // meanwhile come first and land in the scrollback; the stale screen
+        // itself is erased without being pushed there.
+        this.countRx(ws, m.d);
+        this.clearPrediction();
+        const altNow = this.term.buffer.active.type === "alternate";
+        const reset = (altNow ? "\x1b[?1049l" : "") +
+          "\x1b[!p\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?2026l\x1b[H\x1b[2J";
+        this.trackMouseGrab(m.d);
+        this.term.write(reset + (m.d || ""));
+        this.flashStatus(m.skipped ? `Slow connection · skipped ${m.skipped} lines` : "Slow connection · screen caught up");
       } else if (m.t === "d" && this.term) {
+        this.countRx(ws, m.d);
         if (!this.unseen && !this.isOnScreen()) { this.unseen = true; scheduleTabRender(); }
         if (this.pred) { const d = m.d; this.term.write(d, () => this.reconcilePrediction(d)); this.trackMouseGrab(m.d); return; }
         this.trackMouseGrab(m.d);
@@ -2162,6 +2275,49 @@ class Pane {
     }, true);
   }
 
+  // Trackpad / wheel scrolling inside an app that reads the mouse (Claude
+  // Code, vim, htop).
+  //
+  // xterm 6 throttles exactly this case: it scales a trackpad's pixel deltas
+  // by 0.3 ("isLikelyTrackpad") and then sends ONE wheel report per event,
+  // however far the fingers moved. On a Mac trackpad that is a crawl — the
+  // network is not involved. So when mouse tracking is on we turn the pixels
+  // into reports ourselves: one report per row of travel, as the finger
+  // scrolling below does. Plain scrollback (tracking off) stays xterm's own.
+  installWheelScroll() {
+    let carry = 0;
+    this.term.attachCustomWheelEventHandler((ev) => {
+      const t = this.term;
+      if (!t || !t.modes || t.modes.mouseTrackingMode === "none" || ev.shiftKey || !ev.deltaY) {
+        carry = 0;
+        return true;
+      }
+      const rect = this.host.getBoundingClientRect();
+      const cellH = rect.height / (t.rows || 24);
+      const cellW = rect.width / (t.cols || 80);
+      if (!(cellH > 0) || !(cellW > 0)) return true;
+      let dy = ev.deltaY;
+      if (ev.deltaMode === 1) dy *= cellH;              // lines
+      else if (ev.deltaMode === 2) dy *= rect.height;   // pages
+      if (carry && Math.sign(dy) !== Math.sign(carry)) carry = 0;   // reversed: start over
+      carry += dy;
+      const notches = Math.trunc(carry / cellH);
+      if (notches) {
+        carry -= notches * cellH;
+        const col = Math.max(1, Math.min(t.cols, Math.ceil((ev.clientX - rect.left) / cellW)));
+        const row = Math.max(1, Math.min(t.rows, Math.ceil((ev.clientY - rect.top) / cellH)));
+        if (Number.isFinite(col) && Number.isFinite(row)) {
+          const button = notches > 0 ? 65 : 64;   // SGR: 65 = wheel down, 64 = wheel up
+          let seq = "";
+          for (let i = 0; i < Math.min(Math.abs(notches), 10); i++) seq += `\x1b[<${button};${col};${row}M`;
+          this.sendInput(seq);
+        }
+      }
+      ev.preventDefault();
+      return false;
+    });
+  }
+
   // Finger scrolling inside a full-screen app (Claude Code, vim, htop, less).
   //
   // Those apps turn on mouse tracking, and xterm then DISABLES its own touch
@@ -2185,48 +2341,82 @@ class Pane {
   // mouse tracking today also enables SGR (1006) — X10 cannot express a column
   // past 223, so it is effectively extinct for this purpose.
   installTouchScroll() {
-    let lastY = null;
-    let carry = 0;
+    // xterm 6 dropped its own touch handling (5.x scrolled a native overflow
+    // div, so iOS gave momentum for free). Now every finger drag is ours:
+    //   * mouse tracking off (plain shell): scroll the scrollback;
+    //   * mouse tracking on (Claude Code, vim, htop): send wheel reports.
+    // Both share one pixel accumulator and the same momentum after lift-off.
+    let lastY = null, lastX = 0, carry = 0;
+    let samples = [];          // recent {y, t} for the release velocity
+    let fling = 0;             // rAF id of the momentum loop
 
-    this.host.addEventListener("touchstart", (e) => {
-      const t = e.touches && e.touches[0];
-      lastY = t ? t.clientY : null;
-      carry = 0;
-    }, { passive: true });
+    const stopFling = () => { if (fling) { cancelAnimationFrame(fling); fling = 0; } };
 
-    this.host.addEventListener("touchmove", (e) => {
+    // Scroll by a pixel delta (positive = towards newer output).
+    const scrollPx = (dy, x, y) => {
       if (!this.term || !this.term.modes) return;
-      // Mouse tracking off: xterm's own touch scrolling works (native momentum).
-      if (this.term.modes.mouseTrackingMode === "none") return;
-      const t = e.touches && e.touches[0];
-      if (!t || lastY == null) return;
-
       const rect = this.host.getBoundingClientRect();
       const cellH = rect.height / (this.term.rows || 24);
       const cellW = rect.width / (this.term.cols || 80);
       if (!(cellH > 0) || !(cellW > 0)) return;
-
-      e.preventDefault();   // the page must not pan while we scroll the app
-
-      carry += lastY - t.clientY;
-      lastY = t.clientY;
+      carry += dy;
       const notches = Math.trunc(carry / cellH);
       if (!notches) return;
       carry -= notches * cellH;
-
-      const col = Math.max(1, Math.min(this.term.cols, Math.ceil((t.clientX - rect.left) / cellW)));
-      const row = Math.max(1, Math.min(this.term.rows, Math.ceil((t.clientY - rect.top) / cellH)));
-      // Never encode a report unless every number is finite (touch events lack
-      // the clientX/Y xterm expects, which is where the NaN reports came from).
+      if (this.term.modes.mouseTrackingMode === "none") {
+        this.term.scrollLines(notches);
+        return;
+      }
+      const col = Math.max(1, Math.min(this.term.cols, Math.ceil((x - rect.left) / cellW)));
+      const row = Math.max(1, Math.min(this.term.rows, Math.ceil((y - rect.top) / cellH)));
+      // Never encode a report unless every number is finite.
       if (!Number.isFinite(col) || !Number.isFinite(row)) return;
-
       const button = notches > 0 ? 65 : 64;   // 65 = wheel down, 64 = wheel up
       let seq = "";
-      for (let i = 0; i < Math.min(Math.abs(notches), 10); i++) {
-        seq += `\x1b[<${button};${col};${row}M`;
-      }
+      for (let i = 0; i < Math.min(Math.abs(notches), 10); i++) seq += `\x1b[<${button};${col};${row}M`;
       this.sendInput(seq);
+    };
+
+    this.host.addEventListener("touchstart", (e) => {
+      stopFling();
+      const t = e.touches && e.touches[0];
+      lastY = t && e.touches.length === 1 ? t.clientY : null;
+      lastX = t ? t.clientX : 0;
+      carry = 0;
+      samples = lastY == null ? [] : [{ y: lastY, t: performance.now() }];
+    }, { passive: true });
+
+    this.host.addEventListener("touchmove", (e) => {
+      const t = e.touches && e.touches[0];
+      if (!t || lastY == null || e.touches.length !== 1) return;
+      e.preventDefault();   // the page must not pan while we scroll
+      const dy = lastY - t.clientY;
+      lastY = t.clientY; lastX = t.clientX;
+      const now = performance.now();
+      samples.push({ y: t.clientY, t: now });
+      while (samples.length > 2 && now - samples[0].t > 100) samples.shift();
+      scrollPx(dy, t.clientX, t.clientY);
     }, { passive: false });
+
+    this.host.addEventListener("touchend", () => {
+      if (lastY == null || samples.length < 2) { lastY = null; return; }
+      const a = samples[0], b = samples[samples.length - 1];
+      const dt = b.t - a.t;
+      let v = dt > 0 && performance.now() - b.t < 80 ? (a.y - b.y) / dt : 0;   // px/ms
+      const y = lastY, x = lastX;
+      lastY = null;
+      if (Math.abs(v) < 0.25) return;
+      v = Math.max(-6, Math.min(6, v));
+      let prev = performance.now();
+      const step = (now) => {
+        const dtf = Math.min(50, now - prev); prev = now;
+        scrollPx(v * dtf, x, y);
+        v *= Math.pow(0.95, dtf / 16);   // roughly iOS' deceleration
+        fling = Math.abs(v) > 0.03 ? requestAnimationFrame(step) : 0;
+      };
+      fling = requestAnimationFrame(step);
+    }, { passive: true });
+    this.host.addEventListener("touchcancel", () => { lastY = null; }, { passive: true });
   }
 
   // Everything a phone keyboard does to be helpful is wrong for a shell.
@@ -2317,7 +2507,9 @@ class Pane {
       // the atlas before the redraw.
       try { this.term.clearTextureAtlas && this.term.clearTextureAtlas(); } catch (_) {}
       try { this.term.refresh && this.term.refresh(0, this.term.rows - 1); } catch (_) {}
-      try { this.term.focus && this.term.focus(); } catch (_) {}
+      // Only the active pane: focusing every pane of a split left the cursor
+      // in whichever one happened to be last.
+      if (this === activePane) { try { this.term.focus && this.term.focus(); } catch (_) {} }
     }));
   }
 
@@ -2471,7 +2663,7 @@ function confirmCloseTap(button) {
   }
   button._armed = true;
   button._origHtml = button.innerHTML;
-  button.textContent = "¿Cerrar?";
+  button.textContent = "Close?";
   button.classList.add("armed");
   button._armTimer = setTimeout(() => {
     button._armed = false;
@@ -2697,6 +2889,10 @@ function activateTab(tabId) {
   }
   if (!next) next = firstLeaf(tab.layoutRoot);
   setActive(next);
+  // Focus NOW, inside the tap/click that switched tabs. iOS Safari ignores
+  // focus() from a later rAF (no user gesture), so the cursor never landed and
+  // you had to tap the terminal again before typing.
+  try { next && next.term && next.term.focus(); } catch (_) {}
 
   // After re-attaching, fit + redraw.
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -2705,6 +2901,7 @@ function activateTab(tabId) {
 
   renderTabBar();
   saveWorkspace();
+  reportAllVisibility();
 }
 
 function closeTab(tabId) {
@@ -2762,13 +2959,13 @@ function renderTabBar() {
     if (st) {
       const dot = document.createElement("span");
       dot.className = "tab-dot " + st;
-      dot.title = { running: "Ejecutando", failed: "El último comando falló", unseen: "Salida nueva" }[st];
+      dot.title = { running: "Running", failed: "Last command failed", unseen: "New output" }[st];
       el.appendChild(dot);
     }
     const name = document.createElement("span");
     name.className = "tab-name";
     name.textContent = tabDisplayName(t);
-    if (!t.custom && name.textContent !== t.name) name.title = "Nombre automático · doble clic para renombrar";
+    if (!t.custom && name.textContent !== t.name) name.title = "Automatic name · double-click to rename";
     el.appendChild(name);
 
     let prog = null;
@@ -3078,7 +3275,7 @@ function measureCharWidth(fontFamily, fontSize) {
 function latencyLabel() {
   const rtt = (activePane && activePane.rtt) || LAST_RTT;
   const host = location.hostname;
-  const via = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) ? "red local" : "internet";
+  const via = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) ? "local network" : "internet";
   return rtt ? `${rtt} ms · ${via}` : `— · ${via}`;
 }
 
@@ -3150,7 +3347,7 @@ function notify(pane, title, body, explicit) {
   const fullTitle = `${where} · ${title}`;
   if (IS_NATIVE) {
     nativePost({ type: "notify", title: fullTitle, body, tabId: t ? t.id : null, workspace: WORKSPACE_ID });
-  } else if ((document.hidden || unfocused) && "Notification" in window && Notification.permission === "granted") {
+  } else if ((document.hidden || unfocused) && !pushIsOn() && "Notification" in window && Notification.permission === "granted") {
     try {
       const n = new Notification(fullTitle, { body, tag: "wt-" + (t ? t.id : "x"), icon: "/icons/icon-192.png" });
       n.onclick = () => { window.focus(); if (t) activateTab(t.id); n.close(); };
@@ -3214,33 +3411,31 @@ function paletteItems(q) {
   }
   const act = (label, ic, run, hint) => items.push({ group: "Acciones", icon: ic, label, run, hint: hint || "" });
   // A browser keeps Ctrl+T for itself; the apps (and a Mac) have their own.
-  act("Nueva tab", "plus", () => wt.newTab(), IS_MAC ? "⌘T" : IS_NATIVE ? "Ctrl+Shift+T" : "");
-  act("Dividir a la derecha", "splitRight", () => activePane && splitPane(activePane, "row"), IS_MAC ? "⌘D" : "Ctrl+Shift+D");
-  act("Dividir hacia abajo", "splitDown", () => activePane && splitPane(activePane, "col"), IS_MAC ? "⇧⌘D" : "Ctrl+Shift+E");
-  act("Buscar en la terminal", "search", () => activePane && activePane.openSearch(), IS_MAC ? "⌘F" : "Ctrl+Shift+F");
-  act("Limpiar la terminal", "x", () => { try { activePane.term.clear(); } catch (_) {} });
-  act("Renombrar tab", "pencil", () => {
+  act("New tab", "plus", () => wt.newTab(), IS_MAC ? "⌘T" : IS_NATIVE ? "Ctrl+Shift+T" : "");
+  act("Split right", "splitRight", () => activePane && splitPane(activePane, "row"), IS_MAC ? "⌘D" : "Ctrl+Shift+D");
+  act("Split down", "splitDown", () => activePane && splitPane(activePane, "col"), IS_MAC ? "⇧⌘D" : "Ctrl+Shift+E");
+  act("Find in terminal", "search", () => activePane && activePane.openSearch(), IS_MAC ? "⌘F" : "Ctrl+Shift+F");
+  act("Clear terminal", "x", () => { try { activePane.term.clear(); } catch (_) {} });
+  act("Rename tab", "pencil", () => {
     const t = currentTab();
-    const n = t && prompt("Nombre de la tab:", tabDisplayName(t));
+    const n = t && prompt("Tab name:", tabDisplayName(t));
     if (t && n != null && n.trim()) renameTab(t.id, n.trim());
   });
-  act("Exportar como HTML", "download", () => activePane && activePane.exportHtml());
-  act("Abrir sesión existente…", "history", () => openExistingSessionModal());
+  act("Export as HTML", "download", () => activePane && activePane.exportHtml());
+  act("Open existing session…", "history", () => openExistingSessionModal());
   act("Apariencia…", "palette", () => openAppearanceModal());
-  act(zenMode ? "Salir del modo zen" : "Modo zen", zenMode ? "minimize" : "maximize", () => setZen(!zenMode));
-  if (window.matchMedia("(hover: none)").matches) {
-    act(keybarHidden() ? "Mostrar teclas (esc, ctrl, flechas…)" : "Ocultar teclas", "rows", toggleKeybar);
-  }
+  act(zenMode ? "Exit zen mode" : "Zen mode", zenMode ? "minimize" : "maximize", () => setZen(!zenMode));
+  act(keybarHidden() ? "Show keys (esc, ctrl, arrows…)" : "Hide keys", "rows", toggleKeybar);
   for (const sn of snippets()) {
-    items.push({ group: "Comandos", icon: "play", label: sn, snippet: sn, hint: "↵ ejecutar · ⇧↵ escribir",
+    items.push({ group: "Commands", icon: "play", label: sn, snippet: sn, hint: "↵ run · ⇧↵ type",
       run: (insertOnly) => { if (activePane) { activePane.term.paste(sn); if (!insertOnly) activePane.sendInput("\r"); activePane.term.focus(); } } });
   }
   let out = items.map((it) => ({ ...it, score: fuzzyScore(q, it.label) })).filter((it) => it.score > 0);
   if (q) out.sort((a, b) => b.score - a.score);
   if (q && !snippets().includes(q)) {
-    out.push({ group: "Comandos", icon: "play", label: `Ejecutar: ${q}`, hint: "una vez",
+    out.push({ group: "Commands", icon: "play", label: `Run: ${q}`, hint: "once",
       run: () => { if (activePane) { activePane.term.paste(q); activePane.sendInput("\r"); activePane.term.focus(); } } });
-    out.push({ group: "Comandos", icon: "plus", label: `Guardar comando: ${q}`, hint: "",
+    out.push({ group: "Commands", icon: "plus", label: `Save command: ${q}`, hint: "",
       run: () => { saveSnippets([q, ...snippets()]); } });
   }
   return out;
@@ -3251,9 +3446,9 @@ function openPalette() {
   const wrap = document.createElement("div");
   wrap.id = "wt-palette";
   wrap.className = "palette-bg";
-  wrap.innerHTML = '<div class="palette" role="dialog" aria-label="Comandos">' +
+  wrap.innerHTML = '<div class="palette" role="dialog" aria-label="Commands">' +
     '<div class="palette-input">' + icon("command", 15) +
-    '<input id="wt-palette-q" type="text" placeholder="Buscar tabs, acciones o comandos…" autocomplete="off" autocapitalize="off" spellcheck="false" /></div>' +
+    '<input id="wt-palette-q" type="text" placeholder="Search tabs, actions or commands…" autocomplete="off" autocapitalize="off" spellcheck="false" /></div>' +
     '<div class="palette-list" id="wt-palette-list"></div></div>';
   document.body.appendChild(wrap);
   const input = wrap.querySelector("#wt-palette-q");
@@ -3277,7 +3472,7 @@ function openPalette() {
       const row = document.createElement("div");
       row.className = "palette-item" + (i === sel ? " on" : "");
       row.innerHTML = icon(it.icon, 15) + '<span class="pl"></span><span class="ph"></span>' +
-        (it.snippet ? '<button type="button" class="pdel" title="Borrar comando">' + icon("x", 13) + "</button>" : "");
+        (it.snippet ? '<button type="button" class="pdel" title="Delete command">' + icon("x", 13) + "</button>" : "");
       row.querySelector(".pl").textContent = it.label;
       row.querySelector(".ph").textContent = it.hint || "";
       row.addEventListener("click", (e) => {
@@ -3293,7 +3488,7 @@ function openPalette() {
       list.appendChild(row);
       if (i === sel) row.scrollIntoView({ block: "nearest" });
     });
-    if (!items.length) list.innerHTML = '<div class="palette-empty">Sin resultados</div>';
+    if (!items.length) list.innerHTML = '<div class="palette-empty">No results</div>';
   };
   input.addEventListener("input", () => { sel = 0; render(); });
   input.addEventListener("keydown", (e) => {
@@ -3329,11 +3524,16 @@ async function checkAuthAndRecover(force) {
   const lost = r.type === "opaqueredirect" || r.status === 401 || r.status === 403 ||
     (r.ok && !ct.includes("json"));
   if (lost) {
-    showToast("La sesión caducó — abriendo el inicio de sesión…");
+    showToast("Session expired — opening the sign-in page…");
     setTimeout(() => location.reload(), 600);
   }
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) checkAuthAndRecover(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkAuthAndRecover(); reportAllVisibility(); });
+window.addEventListener("focus", () => reportAllVisibility());
+window.addEventListener("blur", () => reportAllVisibility());
+function reportAllVisibility() {
+  for (const t of tabs) forEachPane(t.layoutRoot, (p) => { try { p.reportVisibility(); } catch (_) {} });
+}
 
 // ---------------------------------------------------------------------------
 // Native app bridge (ios/). The app injects window.__WT_NATIVE__ and listens on
@@ -3387,6 +3587,8 @@ function pasteIntoActive(text) {
 }
 
 window.wt = {
+  // For automated tests: the focused pane's xterm instance.
+  activeTerm() { return activePane ? activePane.term : null; },
   newTab() { const t = createTab(); activateTab(t.id); },
   closeTab() { if (activeTabId != null) closeTab(activeTabId); },
   // 1-based position, like Cmd+1…9; 9 is always the last tab.
@@ -3404,7 +3606,7 @@ window.wt = {
   },
   palette() { openPalette(); },
   setTopInset(px) { document.documentElement.style.setProperty("--wt-top-extra", (Number(px) || 0) + "px"); },
-  copied(n) { if (activePane) activePane.flashStatus(`Copiado · ${n} caracteres`); },
+  copied(n) { if (activePane) activePane.flashStatus(`Copied · ${n} characters`); },
   // Raw bytes to the active shell (the app's Control+letter path).
   sendInput(d) { if (activePane && typeof d === "string") activePane.sendInput(d); },
   jumpPrompt(dir) { if (activePane) activePane.jumpPrompt(dir); },
@@ -3422,6 +3624,74 @@ window.wt = {
 };
 
 // ---------------------------------------------------------------------------
+// Web Push (server side: push.js). Notifications that arrive with the app
+// closed: Claude Code waiting for you, a long command finished. On iOS only
+// from the home-screen app (iOS 16.4+); Safari tabs have no PushManager.
+// ---------------------------------------------------------------------------
+const PUSH_LS = "wt-push-endpoint";
+
+function pushSupported() {
+  return !IS_NATIVE && window.isSecureContext && "serviceWorker" in navigator &&
+    "PushManager" in window && "Notification" in window;
+}
+
+function pushIsOn() {
+  try { return !!localStorage.getItem(PUSH_LS) && Notification.permission === "granted"; } catch (_) { return false; }
+}
+
+function b64urlToBytes(s) {
+  const pad = "=".repeat((4 - (s.length % 4)) % 4);
+  const raw = atob((s + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+function deviceLabel() {
+  const ua = navigator.userAgent;
+  const dev = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) || (navigator.maxTouchPoints > 1 && /Mac/.test(ua)) ? "iPad"
+    : /Android/.test(ua) ? "Android" : /Mac/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : /Windows/.test(ua) ? "Windows" : "Navegador";
+  const br = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "";
+  return br ? dev + " · " + br : dev;
+}
+
+const jsonPost = (url, body) => fetch(url, {
+  method: "POST", credentials: "include",
+  headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}),
+}).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; });
+
+async function enablePush() {
+  // Ask first, while the tap still counts as a user gesture (Safari requires it).
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") throw new Error("permission denied by the browser");
+  const info = await fetch("/api/push", { credentials: "include" }).then((r) => r.json());
+  if (!info.enabled || !info.key) throw new Error("push is not available on the server");
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  // A subscription made with another server key cannot be reused.
+  if (sub && sub.options && sub.options.applicationServerKey) {
+    const cur = new Uint8Array(sub.options.applicationServerKey);
+    const want = b64urlToBytes(info.key);
+    if (cur.length !== want.length || cur.some((b, i) => b !== want[i])) { await sub.unsubscribe(); sub = null; }
+  }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToBytes(info.key) });
+  await jsonPost("/api/push/subscribe", { subscription: sub.toJSON(), label: deviceLabel() });
+  try { localStorage.setItem(PUSH_LS, sub.endpoint); } catch (_) {}
+  await jsonPost("/api/push/test").catch(() => {});
+  showToast("Push notifications enabled on this device");
+}
+
+async function disablePush() {
+  let endpoint = null;
+  try { endpoint = localStorage.getItem(PUSH_LS); localStorage.removeItem(PUSH_LS); } catch (_) {}
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) { endpoint = sub.endpoint; await sub.unsubscribe(); }
+  } catch (_) {}
+  if (endpoint) await jsonPost("/api/push/unsubscribe", { endpoint }).catch(() => {});
+  showToast("Push notifications disabled on this device");
+}
+
+// ---------------------------------------------------------------------------
 // Context menu: right-click (trackpad / mouse) or long-press on a terminal.
 // Only in the iOS app and on touch devices; a desktop browser keeps its own.
 // ---------------------------------------------------------------------------
@@ -3430,16 +3700,122 @@ function closeContextMenu() {
   if (m) m.remove();
 }
 
+// The terminal is a canvas: a finger cannot select in it, and URLs that the
+// app wrapped onto several rows are not one link to xterm. These helpers read
+// the buffer as text instead.
+const URL_RE = /https?:\/\/[^\s<>"'`]+/g;
+// Drop trailing punctuation, and a ")" that closes something outside the URL.
+function trimUrl(u) {
+  const strip = (v) => v.replace(/[.,;:!?'"»”’>\]}]+$/, "");
+  u = strip(u);
+  while (u.endsWith(")") && (u.match(/\(/g) || []).length < (u.match(/\)/g) || []).length) u = strip(u.slice(0, -1));
+  return u;
+}
+
+// Logical line (soft-wrapped rows joined) under a point, plus the offset of
+// the touched cell in it.
+function lineAtPoint(pane, x, y) {
+  const term = pane.term;
+  const screen = pane.host.querySelector(".xterm-screen");
+  if (!term || !screen) return null;
+  const r = screen.getBoundingClientRect();
+  const cw = r.width / term.cols, ch = r.height / term.rows;
+  if (!(cw > 0 && ch > 0)) return null;
+  const buf = term.buffer.active;
+  const col = Math.max(0, Math.min(term.cols - 1, Math.floor((x - r.left) / cw)));
+  let row = buf.viewportY + Math.max(0, Math.min(term.rows - 1, Math.floor((y - r.top) / ch)));
+  let start = row;
+  while (start > 0 && buf.getLine(start) && buf.getLine(start).isWrapped) start--;
+  let text = "", offset = 0;
+  for (let i = start; i < buf.length; i++) {
+    const l = buf.getLine(i);
+    if (!l || (i > start && !l.isWrapped)) break;
+    if (i === row) offset = text.length + col;
+    text += l.translateToString(i + 1 < buf.length && buf.getLine(i + 1) && buf.getLine(i + 1).isWrapped ? false : true);
+  }
+  return { text, offset };
+}
+
+function urlAtPoint(pane, x, y) {
+  const hit = lineAtPoint(pane, x, y);
+  if (!hit) return null;
+  for (const m of hit.text.matchAll(URL_RE)) {
+    const u = trimUrl(m[0]);
+    if (hit.offset >= m.index && hit.offset < m.index + u.length) return u;
+  }
+  // Not under the finger, but the only URL on the line: still what was meant.
+  const all = [...hit.text.matchAll(URL_RE)];
+  return all.length === 1 ? trimUrl(all[0][0]) : null;
+}
+
+// Whole scrollback as plain text, soft-wrapped rows joined.
+function bufferText(term, maxLines) {
+  const buf = term.buffer.active;
+  const out = [];
+  let cur = "";
+  const from = Math.max(0, buf.length - (maxLines || 5000));
+  for (let i = from; i < buf.length; i++) {
+    const l = buf.getLine(i);
+    if (!l) continue;
+    if (!l.isWrapped && i > from) { out.push(cur.replace(/\s+$/, "")); cur = ""; }
+    cur += l.translateToString(false);
+  }
+  out.push(cur.replace(/\s+$/, ""));
+  while (out.length && !out[out.length - 1]) out.pop();
+  return out.join("\n");
+}
+
+// "Seleccionar texto": the terminal's text in a real DOM element, so iOS gives
+// its own selection handles, magnifier and Copy callout. URLs become links.
+function openTextSelect(pane) {
+  if (!pane || !pane.term) return;
+  const text = bufferText(pane.term, 3000);
+  const overlay = document.createElement("div");
+  overlay.className = "text-select";
+  overlay.innerHTML =
+    '<div class="text-select-bar">' +
+      '<span>Long-press to select</span>' +
+      '<button type="button" data-act="all">' + icon("copy") + 'Copy all</button>' +
+      '<button type="button" data-act="close">' + icon("x") + 'Close</button>' +
+    '</div><pre class="text-select-body"></pre>';
+  const pre = overlay.querySelector("pre");
+  let last = 0;
+  for (const m of text.matchAll(URL_RE)) {
+    const u = trimUrl(m[0]);
+    pre.appendChild(document.createTextNode(text.slice(last, m.index)));
+    const a = document.createElement("a");
+    a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = u;
+    pre.appendChild(a);
+    last = m.index + u.length;
+  }
+  pre.appendChild(document.createTextNode(text.slice(last)));
+  pre.style.fontFamily = (pane.term.options && pane.term.options.fontFamily) || "";
+  document.body.appendChild(overlay);
+  pre.scrollTop = pre.scrollHeight;   // the newest output is what you want
+  const close = () => { overlay.remove(); try { pane.term.focus(); } catch (_) {} };
+  overlay.querySelector('[data-act="close"]').addEventListener("click", close);
+  overlay.querySelector('[data-act="all"]').addEventListener("click", () => {
+    const s = window.getSelection && String(window.getSelection());
+    const t = s && pre.contains(window.getSelection().anchorNode) ? s : text;
+    copyText(t);
+    pane.flashStatus(`Copied · ${t.length} characters`);
+    close();
+  });
+}
+
 function openContextMenu(pane, x, y) {
   closeContextMenu();
   setActive(pane);
   const sel = pane.term && pane.term.getSelection ? pane.term.getSelection() : "";
+  const url = urlAtPoint(pane, x, y);
   const items = [];
-  if (sel) items.push(["copy", "copy", "Copiar"]);
-  items.push(["paste", "clipboard", "Pegar"]);
-  if (IS_NATIVE) items.push(["paste-image", "image", "Pegar imagen"]);
-  items.push(["find", "search", "Buscar"]);
-  items.push(["clear", "x", "Limpiar"]);
+  if (url) items.push(["open-link", "link", "Open link"], ["copy-link", "copy", "Copy link"]);
+  if (sel) items.push(["copy", "copy", "Copy"]);
+  if (!IS_NATIVE || IS_TOUCH) items.push(["select", "copy", "Select text"]);
+  items.push(["paste", "clipboard", "Paste"]);
+  if (IS_NATIVE) items.push(["paste-image", "image", "Paste image"]);
+  items.push(["find", "search", "Find"]);
+  items.push(["clear", "x", "Clear"]);
 
   const menu = document.createElement("div");
   menu.id = "wt-ctx";
@@ -3456,11 +3832,21 @@ function openContextMenu(pane, x, y) {
     if (!b) return;
     const act = b.dataset.act;
     closeContextMenu();
-    if (act === "copy") {
+    if (act === "open-link") {
+      openLink(url);
+      return;
+    } else if (act === "copy-link") {
+      if (IS_NATIVE) nativePost({ type: "copy", text: url });
+      else copyText(url);
+      pane.flashStatus("Link copied");
+    } else if (act === "select") {
+      openTextSelect(pane);
+      return;   // don't refocus the terminal: the keyboard would cover the text
+    } else if (act === "copy") {
       const text = tidySelection(sel);
       if (IS_NATIVE) nativePost({ type: "copy", text });
-      else copyToClipboard(text);
-      pane.flashStatus(`Copiado · ${text.length} caracteres`);
+      else copyText(text);
+      pane.flashStatus(`Copied · ${text.length} characters`);
     } else if (act === "paste") {
       if (IS_NATIVE) nativePost({ type: "paste", image: false });
       else if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then(pasteIntoActive).catch(() => {});
@@ -3480,7 +3866,7 @@ function openContextMenu(pane, x, y) {
 }
 
 function installContextMenu(pane) {
-  const touch = window.matchMedia("(hover: none)").matches;
+  const touch = window.matchMedia(TOUCH_MQ).matches;
   if (!IS_NATIVE && !touch) return;
   pane.host.addEventListener("contextmenu", (e) => {
     e.preventDefault();
@@ -3562,6 +3948,7 @@ function installContextMenu(pane) {
   installKeyBar();
   installHwKeyboardWatch();
   installSingleFocusable();
+  window.__WT_BOOTED__ = true;   // read by the boot error reporter in app.html
 })();
 
 // ---------------------------------------------------------------------------
@@ -3594,6 +3981,7 @@ function toggleMenu() {
     '<button data-act="new-tab">' + icon("plus") + 'New tab</button>' +
     '<button data-act="new-window">' + icon("window") + 'New window (fresh workspace)</button>' +
     '<button data-act="open-existing">' + icon("history") + 'Open existing session…</button>' +
+    '<button data-act="refresh">' + icon("refresh") + 'Refresh</button>' +
     '<button data-act="appearance">' + icon("palette") + 'Appearance…' +
       '<span class="kbd">' + escapeHtml(currentTheme().name) + '</span></button>' +
     // One-tap toggle kept alongside the picker: switching to e-ink is the thing
@@ -3611,12 +3999,16 @@ function toggleMenu() {
     '<button data-act="export-html">' + icon("download") + 'Export pane as HTML</button>' +
     '<button data-act="close-pane" class="danger">' + icon("x") + 'Close active pane</button>' +
     '<div class="sep"></div>' +
-    '<button data-act="palette">' + icon("command") + 'Comandos…<span class="kbd">' + (IS_MAC ? "⌘P" : "Ctrl+Shift+P") + '</span></button>' +
-    (!IS_NATIVE && "Notification" in window && Notification.permission === "default"
-      ? '<button data-act="notify-on">' + icon("bell") + 'Activar notificaciones</button>' : "") +
+    '<button data-act="palette">' + icon("command") + 'Commands…<span class="kbd">' + (IS_MAC ? "⌘P" : "Ctrl+Shift+P") + '</span></button>' +
+    (pushSupported()
+      ? '<button data-act="push-toggle">' + icon("bell") + (pushIsOn() ? "Disable push notifications" : "Enable push notifications") + '</button>'
+      : IS_IOS && !IS_NATIVE
+        ? '<button data-act="push-howto">' + icon("bell") + 'Push notifications…</button>'
+        : !IS_NATIVE && "Notification" in window && Notification.permission === "default"
+          ? '<button data-act="notify-on">' + icon("bell") + 'Enable notifications</button>' : "") +
     '<button data-act="copy-url">' + icon("link") + 'Copy workspace URL</button>' +
     '<div class="meta"><span>Workspace</span><span class="v" title="' + WORKSPACE_ID + '">' + WORKSPACE_ID.slice(0, 8) + '…</span></div>' +
-    '<div class="meta"><span>Latencia</span><span class="v">' + latencyLabel() + '</span></div>' +
+    '<div class="meta"><span>Latency</span><span class="v">' + latencyLabel() + '</span></div>' +
     '<div class="meta"><span>Renderer</span><span class="v">' + RENDERER + '</span></div>' +
     (CURRENT_USER ? '<div class="meta"><span>Signed in</span><span class="v" title="' + escapeHtml(CURRENT_USER) + '">' + escapeHtml(CURRENT_USER) + '</span></div>' : "") +
     '<div class="sep"></div>' +
@@ -3636,6 +4028,9 @@ function toggleMenu() {
       closeMenu();
       if (act === "appearance") openAppearanceModal();
       else if (act === "zen") setZen(!zenMode);
+      // Reloads the page only: the shells live in the pty-host, so every tab
+      // reattaches to the same session on the way back.
+      else if (act === "refresh") location.reload();
       // Leaving e-ink returns you to whatever you had before it, not to a
       // hardcoded default — otherwise a quick trip outdoors wipes your theme.
       else if (act === "eink-toggle") setUiTheme(isEink() ? (preEinkThemeId || "wt-dark") : "eink");
@@ -3665,6 +4060,11 @@ function toggleMenu() {
         openPalette();
       } else if (act === "notify-on") {
         try { Notification.requestPermission(); } catch (_) {}
+      } else if (act === "push-toggle") {
+        (pushIsOn() ? disablePush() : enablePush()).catch((err) => showToast("Push: " + (err && err.message || err)));
+      } else if (act === "push-howto") {
+        showToast("On iPhone/iPad, push notifications only work from the Home Screen app: " +
+          "Share → Add to Home Screen, open it from there and come back to this menu.");
       } else if (act === "copy-url") {
         // Same single mechanism as the terminal selection: writeText() is
         // denied in Chrome/Brave here, so this button used to do nothing.
@@ -3759,8 +4159,8 @@ async function openExistingSessionModal() {
       const kill = document.createElement("button");
       kill.type = "button";
       kill.className = "sess-kill";
-      kill.title = "Cerrar esta sesión (dos toques)";
-      kill.setAttribute("aria-label", "Cerrar sesión");
+      kill.title = "Close this session (tap twice)";
+      kill.setAttribute("aria-label", "Close session");
       kill.innerHTML = icon("x", 14);
       kill.addEventListener("click", async (e) => {
         e.stopPropagation();
@@ -3776,7 +4176,7 @@ async function openExistingSessionModal() {
             });
             if (!r.ok && r.status !== 404) throw new Error("HTTP " + r.status);
           } catch (err) {
-            kill.title = "No se pudo cerrar: " + err.message;
+            kill.title = "Could not close: " + err.message;
             return;
           }
         }
