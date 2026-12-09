@@ -3065,8 +3065,8 @@ function closeTab(tabId) {
 function renameTab(tabId, name) {
   const t = tabs.find((x) => x.id === tabId);
   if (!t) return;
-  t.name = name;
-  t.custom = true;
+  if (name) { t.name = name; t.custom = true; }
+  else { t.name = `Terminal ${t.id}`; t.custom = false; }   // empty: automatic name again
   renderTabBar();
   saveWorkspace();
 }
@@ -3207,7 +3207,11 @@ function installTabBarDelegates() {
 
   // Drag state, scoped to the delegate closure.
   let dragId = null;             // id of the tab currently being dragged
-  let suppressNextClick = false; // set on drop so the post-drop click doesn't activate
+  // Set on a drop or a long press so the click that may follow does not
+  // activate a tab. Time-bounded: when no click follows (iPad, most drops) a
+  // plain flag swallowed the next real tap on a tab.
+  let suppressClickUntil = 0;
+  const suppressNextClick = () => { suppressClickUntil = Date.now() + 400; };
 
   const clearDropMarkers = () => {
     for (const el of list.querySelectorAll(".drop-before,.drop-after,.drop-into")) {
@@ -3218,7 +3222,7 @@ function installTabBarDelegates() {
   let dragGroup = null;           // id of the group whose chip is being dragged
 
   list.addEventListener("click", (e) => {
-    if (suppressNextClick) { suppressNextClick = false; e.stopPropagation(); return; }
+    if (Date.now() < suppressClickUntil) { suppressClickUntil = 0; e.stopPropagation(); return; }
     const chip = e.target.closest(".tab-group-chip");
     if (chip && list.contains(chip)) {
       const g = groupById(parseInt(chip.dataset.groupId, 10));
@@ -3267,7 +3271,7 @@ function installTabBarDelegates() {
     pressFrom = { x: t.clientX, y: t.clientY };
     pressTimer = setTimeout(() => {
       pressTimer = null;
-      if (openMenuAt(target, pressFrom.x, pressFrom.y)) suppressNextClick = true;
+      if (openMenuAt(target, pressFrom.x, pressFrom.y)) suppressNextClick();
     }, 550);
   }, { passive: true });
   list.addEventListener("touchmove", (e) => {
@@ -3285,11 +3289,9 @@ function installTabBarDelegates() {
     if (!tabEl || !list.contains(tabEl)) return;
     const id = parseInt(tabEl.dataset.tabId, 10);
     if (!Number.isFinite(id)) return;
-    const t = tabs.find((x) => x.id === id);
-    if (!t) return;
+    if (!tabs.some((x) => x.id === id)) return;
     e.preventDefault();
-    const newName = prompt("Rename tab:", t.name);
-    if (newName != null && newName.trim()) renameTab(id, newName.trim());
+    openRenameEditor(id);
   });
 
   // ---- Drag & drop reorder ------------------------------------------------
@@ -3369,7 +3371,7 @@ function installTabBarDelegates() {
     const movedId = dragId, movedGroup = dragGroup;
     dragId = null; dragGroup = null;
     clearDropMarkers();
-    suppressNextClick = true;
+    suppressNextClick();
     if (movedGroup != null) moveGroup(movedGroup, targetIdx);
     else moveTab(movedId, targetIdx, joinGroup);
   });
@@ -3678,11 +3680,7 @@ function paletteItems(q) {
   act("Split down", "splitDown", () => activePane && splitPane(activePane, "col"), IS_MAC ? "⇧⌘D" : "Ctrl+Shift+E");
   act("Find in terminal", "search", () => activePane && activePane.openSearch(), IS_MAC ? "⌘F" : "Ctrl+Shift+F");
   act("Clear terminal", "x", () => { try { activePane.term.clear(); } catch (_) {} });
-  act("Rename tab", "pencil", () => {
-    const t = currentTab();
-    const n = t && prompt("Tab name:", tabDisplayName(t));
-    if (t && n != null && n.trim()) renameTab(t.id, n.trim());
-  });
+  act("Rename tab", "pencil", () => { if (activeTabId != null) openRenameEditor(activeTabId); });
   {
     const t = currentTab();
     const g = groupOf(t);
@@ -3997,14 +3995,54 @@ function showFloatingMenu(menu, x, y, anchor) {
     document.removeEventListener("pointerdown", away, true);
     document.removeEventListener("keydown", esc, true);
   };
-  setTimeout(() => {
-    document.addEventListener("pointerdown", away, true);
-    document.addEventListener("keydown", esc, true);
-  }, 0);
+  // Registered at once, not on a timer: a key pressed right after opening
+  // (Esc in the rename field) must already find them. The pointerdown that
+  // opened the menu has already passed (menus open on click, dblclick,
+  // contextmenu or a long-press timer), so it cannot close it.
+  document.addEventListener("pointerdown", away, true);
+  document.addEventListener("keydown", esc, true);
 }
 
 function refocusTerminal() {
   if (activePane && activePane.term) { try { activePane.term.focus(); } catch (_) {} }
+}
+
+// Rename a tab in a small editor under it, styled like the rest of the app
+// (the browser's prompt() was unstyled and, in the Mac app, could open twice).
+// Enter saves, Esc cancels; an empty name goes back to the automatic one.
+function openRenameEditor(tabId) {
+  const t = tabs.find((u) => u.id === tabId);
+  if (!t) return;
+  const open = document.querySelector("#wt-ctx.rename-editor");
+  if (open && open.dataset.tabId === String(tabId)) { const i = open.querySelector("input"); if (i) i.focus(); return; }
+  const anchor = document.querySelector('#tabs-list .tab[data-tab-id="' + tabId + '"]');
+  const menu = document.createElement("div");
+  menu.className = "ctx-menu rename-editor";
+  menu.dataset.tabId = String(tabId);
+  menu.innerHTML =
+    '<form class="rn-form">' +
+    '<input type="text" class="grp-name" maxlength="80" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Tab name" />' +
+    '<div class="rn-hint">Empty: automatic name</div>' +
+    '<div class="rn-actions"><button type="button" data-act="cancel">Cancel</button>' +
+    '<button type="submit" class="primary">Save</button></div></form>';
+  const input = menu.querySelector("input");
+  input.value = t.custom ? t.name : "";
+  input.placeholder = tabDisplayName(t);
+  let saved = false;
+  const save = () => {
+    if (saved) return;
+    saved = true;
+    closeContextMenu();
+    if (tabs.includes(t)) renameTab(t.id, input.value.trim().slice(0, 80));
+    refocusTerminal();
+  };
+  menu.querySelector("form").addEventListener("submit", (e) => { e.preventDefault(); save(); });
+  menu.querySelector('[data-act="cancel"]').addEventListener("click", () => { closeContextMenu(); refocusTerminal(); });
+  showFloatingMenu(menu, null, null, anchor);
+  // Synchronously, inside the tap: iOS only raises the keyboard for a focus()
+  // made while handling the user's gesture.
+  input.focus();
+  input.select();
 }
 
 function swatch(hex) { return '<span class="grp-swatch" style="background:' + hex + '"></span>'; }
@@ -4041,10 +4079,8 @@ function openTabMenu(tabId, x, y) {
     }
     if (act.startsWith("group:")) setTabGroup(t.id, parseInt(act.slice(6), 10));
     else if (act === "ungroup-tab") setTabGroup(t.id, null);
-    else if (act === "rename") {
-      const n = prompt("Rename tab:", t.name);
-      if (n != null && n.trim()) renameTab(t.id, n.trim());
-    } else if (act === "close") closeTab(t.id);
+    else if (act === "rename") { openRenameEditor(t.id); return; }
+    else if (act === "close") closeTab(t.id);
     refocusTerminal();
   });
   showFloatingMenu(menu, x, y);
@@ -4351,6 +4387,7 @@ function installContextMenu(pane) {
     activateTab(tab.id);
   });
 
+  installEchoClickGuard();
   installTabBarDelegates();
   installShortcuts();
   installMenu();
@@ -4366,6 +4403,31 @@ function installContextMenu(pane) {
 // ---------------------------------------------------------------------------
 // Floating hamburger menu
 // ---------------------------------------------------------------------------
+// The Mac app's web view (Catalyst) sometimes delivers one click twice: two
+// tabs from one "+", a menu that opens and closes at once, two rename
+// dialogs, two splits. Drop a click that repeats the previous one at the same
+// spot within 400 ms without being a double click (a real second click has
+// detail 2; the echo repeats detail 1). Native apps only: a browser never does
+// this, and fast taps there must all count. The key bar uses pointerdown, so
+// repeated arrow taps are not affected.
+function installEchoClickGuard() {
+  if (!IS_NATIVE) return;
+  const last = { click: null, dblclick: null };
+  const guard = (e) => {
+    if (!e.isTrusted) return;
+    const now = performance.now();
+    const prev = last[e.type];
+    last[e.type] = { t: now, x: e.clientX, y: e.clientY, detail: e.detail };
+    if (prev && now - prev.t < 400 && Math.abs(prev.x - e.clientX) < 3 && Math.abs(prev.y - e.clientY) < 3 &&
+        (e.type === "dblclick" || e.detail <= prev.detail)) {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+    }
+  };
+  window.addEventListener("click", guard, true);
+  window.addEventListener("dblclick", guard, true);
+}
+
 function installMenu() {
   const fab = document.getElementById("menu-fab");
   if (!fab) return;
@@ -4375,13 +4437,19 @@ function installMenu() {
   });
 }
 
+let _menuOpenedAt = 0;
 function toggleMenu() {
   const root = document.getElementById("menu-root");
   const fab = document.getElementById("menu-fab");
   if (root.firstChild) {
+    // One click delivered twice (Mac app) opened the menu and closed it at
+    // once. Only a close that lands right after the open is that echo; closing
+    // and reopening quickly is the user and must work.
+    if (Date.now() - _menuOpenedAt < 350) return;
     closeMenu();
     return;
   }
+  _menuOpenedAt = Date.now();
   fab.classList.add("open");
   // iPad and iPhone keyboards use ⌘ too. iPadOS Safari reports "MacIntel" so it
   // already matched, but a device reporting "iPad" would have been told Ctrl.
@@ -4463,11 +4531,7 @@ function toggleMenu() {
       } else if (act === "close-tab") {
         if (activeTabId != null) closeTab(activeTabId);
       } else if (act === "rename-tab") {
-        const t = currentTab();
-        if (t) {
-          const name = prompt("Rename tab:", t.name);
-          if (name != null && name.trim()) renameTab(t.id, name.trim());
-        }
+        if (activeTabId != null) openRenameEditor(activeTabId);
       } else if (act === "palette") {
         openPalette();
       } else if (act === "notify-on") {
