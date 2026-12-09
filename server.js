@@ -1585,8 +1585,10 @@ app.post("/api/workspace/:id", requireAuth, wsBodyParser, (req, res) => {
   const stored = {
     owner: me,
     tabs: data.tabs,
+    groups: Array.isArray(data.groups) ? data.groups.slice(0, 200) : [],
     activeTabId: data.activeTabId ?? null,
     nextTabId: typeof data.nextTabId === "number" ? data.nextTabId : 1,
+    nextGroupId: typeof data.nextGroupId === "number" ? data.nextGroupId : 1,
     updatedAt: Date.now(),
   };
   workspaces.set(id, stored);

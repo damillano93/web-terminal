@@ -40,6 +40,7 @@ const ICON_PATHS = {
   minimize: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
   window: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 8h20M6 4v4M10 4v4"/>',
   history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/>',
+  layers: '<path d="M12 3 2 8l10 5 10-5z"/><path d="m2 13 10 5 10-5"/>',
   palette: '<path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/>',
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/>',
   page: '<path d="M14 2H4v20h16V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/>',
@@ -1235,7 +1236,130 @@ class Tab {
     this.custom = custom != null ? !!custom : !/^Terminal \d+$/.test(name);
     this.layoutRoot = layoutRoot;
     this.lastActivePaneId = null;
+    this.groupId = null;   // TabGroup id, or null
   }
+}
+
+// ---------------------------------------------------------------------------
+// Tab groups, the way Chrome does them: a coloured, named chip in front of a
+// run of tabs, which can be collapsed to just the chip. Members of a group are
+// always contiguous in `tabs`; normalizeGroups() restores that after any change
+// and drops groups that lost their last tab.
+// ---------------------------------------------------------------------------
+const GROUP_COLORS = [
+  { id: "grey",   label: "Grey",   hex: "#8b949e" },
+  { id: "blue",   label: "Blue",   hex: "#4c8bf5" },
+  { id: "red",    label: "Red",    hex: "#e5534b" },
+  { id: "yellow", label: "Yellow", hex: "#d4a72c" },
+  { id: "green",  label: "Green",  hex: "#3fa55b" },
+  { id: "pink",   label: "Pink",   hex: "#e0569f" },
+  { id: "purple", label: "Purple", hex: "#9a6cf0" },
+  { id: "cyan",   label: "Cyan",   hex: "#1fa5b5" },
+  { id: "orange", label: "Orange", hex: "#e8853a" },
+];
+const groups = [];        // [{ id, name, color, collapsed }]
+let nextGroupId = 1;
+
+function groupHex(g) { return (GROUP_COLORS.find((c) => c.id === g.color) || GROUP_COLORS[1]).hex; }
+function groupById(id) { return id == null ? null : groups.find((g) => g.id === id) || null; }
+function groupOf(t) { return t ? groupById(t.groupId) : null; }
+function groupTabs(g) { return tabs.filter((t) => t.groupId === g.id); }
+function groupLabel(g) { return g.name || (GROUP_COLORS.find((c) => c.id === g.color) || {}).label || "Group"; }
+
+function normalizeGroups() {
+  for (const t of tabs) if (t.groupId != null && !groupById(t.groupId)) t.groupId = null;
+  const out = [];
+  const seen = new Set();
+  for (const t of tabs) {
+    if (t.groupId == null) { out.push(t); continue; }
+    if (seen.has(t.groupId)) continue;
+    seen.add(t.groupId);
+    for (const u of tabs) if (u.groupId === t.groupId) out.push(u);
+  }
+  tabs.splice(0, tabs.length, ...out);
+  for (let i = groups.length - 1; i >= 0; i--) {
+    if (!tabs.some((t) => t.groupId === groups[i].id)) groups.splice(i, 1);
+  }
+}
+
+function commitTabs() {
+  normalizeGroups();
+  renderTabBar();
+  saveWorkspace();
+}
+
+// A colour no other group is using yet, like Chrome's round-robin.
+function freeGroupColor() {
+  const used = new Set(groups.map((g) => g.color));
+  const free = GROUP_COLORS.find((c) => c.id !== "grey" && !used.has(c.id));
+  return (free || GROUP_COLORS[1 + (groups.length % (GROUP_COLORS.length - 1))]).id;
+}
+
+function createGroup(tabIds, opts) {
+  opts = opts || {};
+  const g = { id: nextGroupId++, name: opts.name || "", color: opts.color || freeGroupColor(), collapsed: false };
+  groups.push(g);
+  for (const id of tabIds) { const t = tabs.find((x) => x.id === id); if (t) t.groupId = g.id; }
+  commitTabs();
+  return g;
+}
+
+// Put a tab in group `groupId` (at the group's end), or take it out (null:
+// it lands right after the group, so it does not jump across the bar).
+function setTabGroup(tabId, groupId) {
+  const t = tabs.find((x) => x.id === tabId);
+  if (!t || t.groupId === groupId) return;
+  const anchorGroup = groupById(groupId != null ? groupId : t.groupId);
+  t.groupId = groupId;
+  if (anchorGroup) {
+    tabs.splice(tabs.indexOf(t), 1);
+    let last = -1;
+    tabs.forEach((u, i) => { if (u.groupId === anchorGroup.id) last = i; });
+    tabs.splice(last + 1, 0, t);
+  }
+  const g = groupById(groupId);
+  if (g) g.collapsed = false;
+  commitTabs();
+}
+
+function setGroupCollapsed(g, collapsed) {
+  g.collapsed = collapsed;
+  // Chrome moves you off a tab it folds away; with nothing else to show, the
+  // active tab simply stays visible next to the chip.
+  const cur = currentTab();
+  if (collapsed && cur && cur.groupId === g.id) {
+    const i = tabs.indexOf(cur);
+    const visible = (t) => t.groupId !== g.id && !(groupOf(t) && groupOf(t).collapsed);
+    const next = tabs.slice(i + 1).find(visible) || tabs.slice(0, i).reverse().find(visible);
+    if (next) { activateTab(next.id); }
+  }
+  commitTabs();
+}
+
+function ungroup(g) {
+  for (const t of groupTabs(g)) t.groupId = null;
+  commitTabs();
+}
+
+function closeGroup(g) {
+  const members = groupTabs(g);
+  if (members.length >= tabs.length) { alert("A group holding every tab cannot be closed: one tab must stay."); return; }
+  const what = members.length === 1 ? "its tab" : `its ${members.length} tabs`;
+  if (!confirm(`Close the group "${groupLabel(g)}" and ${what}? Their shells end.`)) return;
+  for (const t of members) closeTab(t.id);
+}
+
+function newTabInGroup(g) {
+  const t = createTab();
+  setTabGroup(t.id, g.id);
+  activateTab(t.id);
+}
+
+// Tabs the keyboard and the bar can reach: not folded inside a collapsed group
+// (the active one always is).
+function tabIsShown(t) {
+  const g = groupOf(t);
+  return !g || !g.collapsed || t.id === activeTabId;
 }
 
 class Pane {
@@ -2781,11 +2905,12 @@ function serializeLayout(node) {
 
 function workspaceData() {
   return {
-    nextTabId, activeTabId,
+    nextTabId, activeTabId, nextGroupId,
     tabs: tabs.map((t) => ({
-      id: t.id, name: t.name, custom: t.custom,
+      id: t.id, name: t.name, custom: t.custom, groupId: t.groupId,
       layout: serializeLayout(t.layoutRoot),
     })),
+    groups: groups.map((g) => ({ id: g.id, name: g.name, color: g.color, collapsed: !!g.collapsed })),
   };
 }
 
@@ -2868,6 +2993,8 @@ function activateTab(tabId) {
   const tab = tabs.find((t) => t.id === tabId);
   if (!tab) return;
   if (activeTabId === tabId && rootEl().firstChild) return; // already active
+  const tabGroup = groupOf(tab);
+  if (tabGroup && tabGroup.collapsed) tabGroup.collapsed = false;
 
   // Detach current tab DOM (but keep panes alive in memory).
   const cur = currentTab();
@@ -2947,11 +3074,43 @@ function renameTab(tabId, name) {
 function renderTabBar() {
   const list = document.getElementById("tabs-list");
   if (!list) return;
+  normalizeGroups();
   const showClose = tabs.length > 1;
   const frag = document.createDocumentFragment();
-  for (const t of tabs) {
+  let prevGroup = null;
+  tabs.forEach((t, i) => {
+    const g = groupOf(t);
+    if (g && g !== prevGroup) {
+      const members = groupTabs(g);
+      const chip = document.createElement("div");
+      chip.className = "tab-group-chip" + (g.collapsed ? " collapsed" : "") + (g.name ? "" : " unnamed");
+      chip.dataset.groupId = String(g.id);
+      chip.style.setProperty("--g", groupHex(g));
+      chip.draggable = true;
+      chip.title = `${groupLabel(g)} · ${members.length} tab${members.length === 1 ? "" : "s"} — click to ${g.collapsed ? "expand" : "collapse"}, right-click for options`;
+      const label = document.createElement("span");
+      label.className = "tab-group-name";
+      label.textContent = g.name;
+      chip.appendChild(label);
+      if (g.collapsed) {
+        const n = document.createElement("span");
+        n.className = "tab-group-count";
+        n.textContent = String(members.length);
+        chip.appendChild(n);
+      }
+      frag.appendChild(chip);
+    }
+    prevGroup = g;
+    if (!tabIsShown(t)) return;
+
     const el = document.createElement("div");
     el.className = "tab" + (t.id === activeTabId ? " active" : "");
+    if (g) {
+      el.classList.add("in-group");
+      el.style.setProperty("--g", groupHex(g));
+      const nextT = tabs[i + 1];
+      if (!nextT || nextT.groupId !== g.id) el.classList.add("group-end");
+    }
     el.dataset.tabId = String(t.id);
     el.draggable = true;
 
@@ -2988,7 +3147,7 @@ function renderTabBar() {
       el.appendChild(close);
     }
     frag.appendChild(el);
-  }
+  });
   // Atomic swap — no partial state ever visible, and no stale listeners can
   // survive because we don't attach any per-tab listeners here anymore.
   list.replaceChildren(frag);
@@ -2998,17 +3157,44 @@ function renderTabBar() {
 // Move tab `tabId` to sit at `targetIdx` in the tabs array (index in the
 // pre-move array; the tab may itself be currently there). No-op if it's
 // already at that slot. Renders + saves.
-function moveTab(tabId, targetIdx) {
+// joinGroup: drop it into that group whatever its neighbours (a drop on the
+// group's chip). Otherwise the tab joins a group when it lands between two of
+// its tabs, and leaves its own when it lands outside it — unless it is the
+// group's only tab, which then carries its group along.
+function moveTab(tabId, targetIdx, joinGroup) {
   const fromIdx = tabs.findIndex((t) => t.id === tabId);
   if (fromIdx === -1) return;
   let to = Math.max(0, Math.min(targetIdx, tabs.length));
   // When dragging forward, splicing out first shifts indices down by 1.
   if (to > fromIdx) to--;
-  if (to === fromIdx) return;
   const [t] = tabs.splice(fromIdx, 1);
   tabs.splice(to, 0, t);
-  renderTabBar();
-  saveWorkspace();
+  if (joinGroup != null) {
+    t.groupId = joinGroup;
+  } else {
+    const left = tabs[to - 1], right = tabs[to + 1];
+    const alone = t.groupId != null && !tabs.some((u) => u !== t && u.groupId === t.groupId);
+    if (left && right && left.groupId != null && left.groupId === right.groupId) t.groupId = left.groupId;
+    else if (!alone && t.groupId != null && !(left && left.groupId === t.groupId) && !(right && right.groupId === t.groupId)) t.groupId = null;
+  }
+  commitTabs();
+}
+
+// Move a whole group so its first tab sits at `targetIdx`.
+function moveGroup(groupId, targetIdx) {
+  const members = tabs.filter((t) => t.groupId === groupId);
+  if (!members.length) return;
+  const first = tabs.indexOf(members[0]);
+  if (targetIdx >= first && targetIdx <= first + members.length) return;
+  const before = tabs.slice(0, targetIdx).filter((t) => t.groupId === groupId).length;
+  const rest = tabs.filter((t) => t.groupId !== groupId);
+  let at = Math.max(0, Math.min(targetIdx - before, rest.length));
+  // Never split another group: land after it instead.
+  const host = rest[at - 1] && rest[at] && rest[at - 1].groupId != null && rest[at - 1].groupId === rest[at].groupId ? rest[at].groupId : null;
+  if (host != null) { while (at < rest.length && rest[at].groupId === host) at++; }
+  rest.splice(at, 0, ...members);
+  tabs.splice(0, tabs.length, ...rest);
+  commitTabs();
 }
 
 // Single delegated listener installed once at boot. Any click on a `.tab`
@@ -3024,13 +3210,21 @@ function installTabBarDelegates() {
   let suppressNextClick = false; // set on drop so the post-drop click doesn't activate
 
   const clearDropMarkers = () => {
-    for (const el of list.querySelectorAll(".tab.drop-before,.tab.drop-after")) {
-      el.classList.remove("drop-before", "drop-after");
+    for (const el of list.querySelectorAll(".drop-before,.drop-after,.drop-into")) {
+      el.classList.remove("drop-before", "drop-after", "drop-into");
     }
   };
 
+  let dragGroup = null;           // id of the group whose chip is being dragged
+
   list.addEventListener("click", (e) => {
     if (suppressNextClick) { suppressNextClick = false; e.stopPropagation(); return; }
+    const chip = e.target.closest(".tab-group-chip");
+    if (chip && list.contains(chip)) {
+      const g = groupById(parseInt(chip.dataset.groupId, 10));
+      if (g) setGroupCollapsed(g, !g.collapsed);
+      return;
+    }
     const tabEl = e.target.closest(".tab");
     if (!tabEl || !list.contains(tabEl)) return;
     const id = parseInt(tabEl.dataset.tabId, 10);
@@ -3044,8 +3238,49 @@ function installTabBarDelegates() {
     }
   });
 
+  // Right-click (or a long press on a touch screen): the tab's group menu, or
+  // the group editor on a chip.
+  const openMenuAt = (target, x, y) => {
+    const chip = target.closest(".tab-group-chip");
+    if (chip && list.contains(chip)) {
+      const g = groupById(parseInt(chip.dataset.groupId, 10));
+      if (g) openGroupEditor(g, chip);
+      return true;
+    }
+    const tabEl = target.closest(".tab");
+    if (tabEl && list.contains(tabEl)) {
+      const id = parseInt(tabEl.dataset.tabId, 10);
+      if (Number.isFinite(id)) { openTabMenu(id, x, y); return true; }
+    }
+    return false;
+  };
+  list.addEventListener("contextmenu", (e) => {
+    if (openMenuAt(e.target, e.clientX, e.clientY)) e.preventDefault();
+  });
+  let pressTimer = null, pressFrom = null;
+  const cancelPress = () => { if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } };
+  list.addEventListener("touchstart", (e) => {
+    cancelPress();
+    const t = e.touches && e.touches.length === 1 ? e.touches[0] : null;
+    if (!t) return;
+    const target = e.target;
+    pressFrom = { x: t.clientX, y: t.clientY };
+    pressTimer = setTimeout(() => {
+      pressTimer = null;
+      if (openMenuAt(target, pressFrom.x, pressFrom.y)) suppressNextClick = true;
+    }, 550);
+  }, { passive: true });
+  list.addEventListener("touchmove", (e) => {
+    const t = e.touches && e.touches[0];
+    if (pressFrom && t && Math.abs(t.clientX - pressFrom.x) + Math.abs(t.clientY - pressFrom.y) > 10) cancelPress();
+  }, { passive: true });
+  list.addEventListener("touchend", cancelPress, { passive: true });
+  list.addEventListener("touchcancel", cancelPress, { passive: true });
+
   list.addEventListener("dblclick", (e) => {
     if (e.target.closest(".tab-close")) return;
+    const dChip = e.target.closest(".tab-group-chip");
+    if (dChip) { e.preventDefault(); const g = groupById(parseInt(dChip.dataset.groupId, 10)); if (g) openGroupEditor(g, dChip); return; }
     const tabEl = e.target.closest(".tab");
     if (!tabEl || !list.contains(tabEl)) return;
     const id = parseInt(tabEl.dataset.tabId, 10);
@@ -3059,6 +3294,16 @@ function installTabBarDelegates() {
 
   // ---- Drag & drop reorder ------------------------------------------------
   list.addEventListener("dragstart", (e) => {
+    const chipEl = e.target.closest(".tab-group-chip");
+    if (chipEl && list.contains(chipEl)) {
+      dragGroup = parseInt(chipEl.dataset.groupId, 10);
+      chipEl.classList.add("dragging");
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        try { e.dataTransfer.setData("text/plain", "group:" + dragGroup); } catch (_) {}
+      }
+      return;
+    }
     const tabEl = e.target.closest(".tab");
     if (!tabEl || !list.contains(tabEl)) return;
     // Don't initiate a drag from the close button.
@@ -3075,12 +3320,18 @@ function installTabBarDelegates() {
   });
 
   list.addEventListener("dragover", (e) => {
-    if (dragId == null) return;
+    if (dragId == null && dragGroup == null) return;
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-    const overTab = e.target.closest(".tab");
+    const overTab = e.target.closest(".tab, .tab-group-chip");
     clearDropMarkers();
     if (!overTab || !list.contains(overTab)) return;
+    // A tab dropped on a chip joins that group: light the chip up.
+    if (overTab.classList.contains("tab-group-chip")) {
+      if (dragId != null) overTab.classList.add("drop-into");
+      else if (parseInt(overTab.dataset.groupId, 10) !== dragGroup) overTab.classList.add("drop-before");
+      return;
+    }
     // Don't mark the dragged tab itself.
     if (parseInt(overTab.dataset.tabId, 10) === dragId) return;
     const rect = overTab.getBoundingClientRect();
@@ -3094,11 +3345,18 @@ function installTabBarDelegates() {
   });
 
   list.addEventListener("drop", (e) => {
-    if (dragId == null) return;
+    if (dragId == null && dragGroup == null) return;
     e.preventDefault();
     const overTab = e.target.closest(".tab");
+    const overChip = e.target.closest(".tab-group-chip");
     let targetIdx;
-    if (overTab && list.contains(overTab)) {
+    let joinGroup = null;
+    if (overChip && list.contains(overChip)) {
+      const g = groupById(parseInt(overChip.dataset.groupId, 10));
+      const members = g ? groupTabs(g) : [];
+      targetIdx = members.length ? tabs.indexOf(members[0]) : tabs.length;
+      if (g && dragId != null) joinGroup = g.id;
+    } else if (overTab && list.contains(overTab)) {
       const overId = parseInt(overTab.dataset.tabId, 10);
       const overIdx = tabs.findIndex((t) => t.id === overId);
       const rect = overTab.getBoundingClientRect();
@@ -3108,17 +3366,18 @@ function installTabBarDelegates() {
       // Dropped on empty part of the list → append.
       targetIdx = tabs.length;
     }
-    const movedId = dragId;
-    dragId = null;
+    const movedId = dragId, movedGroup = dragGroup;
+    dragId = null; dragGroup = null;
     clearDropMarkers();
     suppressNextClick = true;
-    moveTab(movedId, targetIdx);
+    if (movedGroup != null) moveGroup(movedGroup, targetIdx);
+    else moveTab(movedId, targetIdx, joinGroup);
   });
 
   list.addEventListener("dragend", () => {
-    dragId = null;
+    dragId = null; dragGroup = null;
     clearDropMarkers();
-    for (const el of list.querySelectorAll(".tab.dragging")) el.classList.remove("dragging");
+    for (const el of list.querySelectorAll(".dragging")) el.classList.remove("dragging");
   });
 }
 
@@ -3164,8 +3423,9 @@ function installShortcuts() {
     if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && tabs.length) {
       let target = null;
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-        const i = tabs.findIndex((t) => t.id === activeTabId);
-        target = tabs[(i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+        const shown = tabs.filter(tabIsShown);
+        const i = shown.findIndex((t) => t.id === activeTabId);
+        target = shown[(i + (e.key === "ArrowRight" ? 1 : -1) + shown.length) % shown.length];
       } else {
         const m = /^Digit([1-9])$/.exec(e.code || "");
         if (m) target = m[1] === "9" ? tabs[tabs.length - 1] : tabs[Number(m[1]) - 1];
@@ -3406,7 +3666,9 @@ function fuzzyScore(q, text) {
 function paletteItems(q) {
   const items = [];
   for (const t of tabs) {
-    items.push({ group: "Tabs", icon: "window", label: tabDisplayName(t), hint: t.id === activeTabId ? "actual" : "",
+    const g = groupOf(t);
+    items.push({ group: "Tabs", icon: "window", label: tabDisplayName(t),
+      hint: [g ? groupLabel(g) : "", t.id === activeTabId ? "actual" : ""].filter(Boolean).join(" · "),
       run: () => activateTab(t.id) });
   }
   const act = (label, ic, run, hint) => items.push({ group: "Acciones", icon: ic, label, run, hint: hint || "" });
@@ -3421,6 +3683,17 @@ function paletteItems(q) {
     const n = t && prompt("Tab name:", tabDisplayName(t));
     if (t && n != null && n.trim()) renameTab(t.id, n.trim());
   });
+  {
+    const t = currentTab();
+    const g = groupOf(t);
+    if (t && !g) act("Add tab to new group", "layers", () => { const ng = createGroup([t.id]); openGroupEditor(ng); });
+    for (const og of groups) if (t && og !== g) act(`Move tab to group: ${groupLabel(og)}`, "layers", () => setTabGroup(t.id, og.id));
+    if (g) {
+      act(`Group options: ${groupLabel(g)}…`, "layers", () => openGroupEditor(g));
+      act("Remove tab from group", "x", () => setTabGroup(t.id, null));
+      act("New tab in this group", "plus", () => newTabInGroup(g));
+    }
+  }
   act("Export as HTML", "download", () => activePane && activePane.exportHtml());
   act("Open existing session…", "history", () => openExistingSessionModal());
   act("Apariencia…", "palette", () => openAppearanceModal());
@@ -3700,6 +3973,130 @@ function closeContextMenu() {
   if (m) m.remove();
 }
 
+// A floating menu like the terminal's context menu, placed at (x, y) or under
+// `anchor`, that closes on a tap outside it or on Escape.
+function showFloatingMenu(menu, x, y, anchor) {
+  closeContextMenu();
+  menu.id = "wt-ctx";
+  document.body.appendChild(menu);
+  const r = menu.getBoundingClientRect();
+  if (anchor) {
+    const a = anchor.getBoundingClientRect();
+    x = a.left; y = a.bottom + 4;
+  } else if (x == null) {
+    x = (innerWidth - r.width) / 2; y = 60;
+  }
+  menu.style.left = Math.max(6, Math.min(x, innerWidth - r.width - 6)) + "px";
+  menu.style.top = Math.max(6, Math.min(y, innerHeight - r.height - 6)) + "px";
+  const away = (e) => {
+    if (!document.body.contains(menu)) return done();
+    if (!menu.contains(e.target)) { closeContextMenu(); done(); }
+  };
+  const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); closeContextMenu(); done(); refocusTerminal(); } };
+  const done = () => {
+    document.removeEventListener("pointerdown", away, true);
+    document.removeEventListener("keydown", esc, true);
+  };
+  setTimeout(() => {
+    document.addEventListener("pointerdown", away, true);
+    document.addEventListener("keydown", esc, true);
+  }, 0);
+}
+
+function refocusTerminal() {
+  if (activePane && activePane.term) { try { activePane.term.focus(); } catch (_) {} }
+}
+
+function swatch(hex) { return '<span class="grp-swatch" style="background:' + hex + '"></span>'; }
+
+function openTabMenu(tabId, x, y) {
+  const t = tabs.find((u) => u.id === tabId);
+  if (!t) return;
+  const g = groupOf(t);
+  const rows = [];
+  if (!g) rows.push(["new-group", icon("layers"), "Add tab to new group"]);
+  else rows.push(["new-group", icon("layers"), "Move to new group"]);
+  for (const og of groups) {
+    if (og === g) continue;
+    rows.push(["group:" + og.id, swatch(groupHex(og)), (g ? "Move to " : "Add to ") + escapeHtml(groupLabel(og))]);
+  }
+  if (g) rows.push(["ungroup-tab", icon("x"), "Remove from group"]);
+  rows.push(["rename", icon("pencil"), "Rename tab"]);
+  if (tabs.length > 1) rows.push(["close", icon("x"), "Close tab"]);
+
+  const menu = document.createElement("div");
+  menu.className = "ctx-menu tab-menu";
+  menu.innerHTML = rows.map(([act, ic, label]) =>
+    '<button type="button" data-act="' + act + '">' + ic + "<span>" + label + "</span></button>").join("");
+  menu.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-act]");
+    if (!b) return;
+    const act = b.dataset.act;
+    closeContextMenu();
+    if (act === "new-group") {
+      const ng = createGroup([t.id]);
+      const chip = document.querySelector('.tab-group-chip[data-group-id="' + ng.id + '"]');
+      openGroupEditor(ng, chip);
+      return;
+    }
+    if (act.startsWith("group:")) setTabGroup(t.id, parseInt(act.slice(6), 10));
+    else if (act === "ungroup-tab") setTabGroup(t.id, null);
+    else if (act === "rename") {
+      const n = prompt("Rename tab:", t.name);
+      if (n != null && n.trim()) renameTab(t.id, n.trim());
+    } else if (act === "close") closeTab(t.id);
+    refocusTerminal();
+  });
+  showFloatingMenu(menu, x, y);
+}
+
+// Chrome's group bubble: name, colour, and what to do with the whole group.
+function openGroupEditor(g, anchor) {
+  if (!anchor) anchor = document.querySelector('.tab-group-chip[data-group-id="' + g.id + '"]');
+  const menu = document.createElement("div");
+  menu.className = "ctx-menu group-editor";
+  menu.innerHTML =
+    '<input type="text" class="grp-name" maxlength="60" placeholder="Name this group" autocomplete="off" autocapitalize="off" spellcheck="false" />' +
+    '<div class="grp-colors">' + GROUP_COLORS.map((c) =>
+      '<button type="button" class="grp-color' + (c.id === g.color ? " on" : "") + '" data-color="' + c.id + '" title="' + c.label +
+      '" aria-label="' + c.label + '" style="--g:' + c.hex + '"></button>').join("") + "</div>" +
+    '<button type="button" data-act="new-tab">' + icon("plus") + "<span>New tab in group</span></button>" +
+    '<button type="button" data-act="collapse">' + icon(g.collapsed ? "maximize" : "minimize") + "<span>" + (g.collapsed ? "Expand group" : "Collapse group") + "</span></button>" +
+    '<button type="button" data-act="ungroup">' + icon("layers") + "<span>Ungroup</span></button>" +
+    '<button type="button" data-act="close-group" class="danger">' + icon("x") + "<span>Close group</span></button>";
+  const input = menu.querySelector(".grp-name");
+  input.value = g.name;
+  input.addEventListener("input", () => {
+    g.name = input.value.trim().slice(0, 60);
+    renderTabBar();
+    saveWorkspace();
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); closeContextMenu(); refocusTerminal(); }
+  });
+  menu.addEventListener("click", (e) => {
+    const c = e.target.closest(".grp-color");
+    if (c) {
+      g.color = c.dataset.color;
+      for (const b of menu.querySelectorAll(".grp-color")) b.classList.toggle("on", b === c);
+      commitTabs();
+      return;
+    }
+    const b = e.target.closest("button[data-act]");
+    if (!b) return;
+    const act = b.dataset.act;
+    closeContextMenu();
+    if (act === "new-tab") newTabInGroup(g);
+    else if (act === "collapse") setGroupCollapsed(g, !g.collapsed);
+    else if (act === "ungroup") ungroup(g);
+    else if (act === "close-group") closeGroup(g);
+    refocusTerminal();
+  });
+  showFloatingMenu(menu, null, null, anchor);
+  // A phone's keyboard would cover half the screen just to show the menu.
+  if (!window.matchMedia(TOUCH_MQ).matches) { input.focus(); input.select(); }
+}
+
 // The terminal is a canvas: a finger cannot select in it, and URLs that the
 // app wrapped onto several rows are not one link to xterm. These helpers read
 // the buffer as text instead.
@@ -3912,12 +4309,27 @@ function installContextMenu(pane) {
   if (stored && Array.isArray(stored.tabs) && stored.tabs.length > 0) {
     try {
       if (typeof stored.nextTabId === "number") nextTabId = stored.nextTabId;
+      if (Array.isArray(stored.groups)) {
+        for (const g of stored.groups) {
+          if (!g || typeof g.id !== "number") continue;
+          groups.push({
+            id: g.id,
+            name: typeof g.name === "string" ? g.name.slice(0, 60) : "",
+            color: GROUP_COLORS.some((c) => c.id === g.color) ? g.color : "blue",
+            collapsed: !!g.collapsed,
+          });
+          if (g.id >= nextGroupId) nextGroupId = g.id + 1;
+        }
+      }
+      if (typeof stored.nextGroupId === "number" && stored.nextGroupId > nextGroupId) nextGroupId = stored.nextGroupId;
       for (const t of stored.tabs) {
         const layoutRoot = deserializeLayout(t.layout);
         if (!layoutRoot) continue;
         layoutRoot.parent = null;
-        createTab({ id: t.id, name: t.name, custom: t.custom, layoutRoot });
+        const tab = createTab({ id: t.id, name: t.name, custom: t.custom, layoutRoot });
+        if (typeof t.groupId === "number" && groupById(t.groupId)) tab.groupId = t.groupId;
       }
+      normalizeGroups();
       if (tabs.length === 0) bootFresh();
       else activateTab(stored.activeTabId && tabs.find(t => t.id === stored.activeTabId) ? stored.activeTabId : tabs[0].id);
     } catch (e) {
