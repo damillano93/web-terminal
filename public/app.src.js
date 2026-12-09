@@ -3071,86 +3071,145 @@ function renameTab(tabId, name) {
   saveWorkspace();
 }
 
+// The bar keeps one element per tab and per group chip and only patches what
+// changed. Rebuilding it on every update (a background tab's progress, its
+// running dot, its title) swapped the element under the pointer between press
+// and release, and the browser then fires no click: switching tabs took two
+// clicks whenever another tab was busy. Stable nodes also keep a drag going
+// and the close button's armed "Close?" state through updates.
+const _tabEls = new Map();    // tab id -> .tab element
+const _chipEls = new Map();   // group id -> .tab-group-chip element
+const TAB_PART_ORDER = ["tab-dot", "tab-name", "tab-progress", "tab-close"];
+const TRANSIENT_CLASSES = ["dragging", "drop-before", "drop-after", "drop-into"];
+
+function setClass(el, base) {
+  const keep = TRANSIENT_CLASSES.filter((c) => el.classList.contains(c));
+  const next = keep.length ? base + " " + keep.join(" ") : base;
+  if (el.className !== next) el.className = next;
+}
+function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
+function setTitle(el, title) {
+  if (title) { if (el.title !== title) el.title = title; }
+  else if (el.hasAttribute("title")) el.removeAttribute("title");
+}
+function setVar(el, name, value) {
+  if (value == null) { if (el.style.getPropertyValue(name)) el.style.removeProperty(name); }
+  else if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value);
+}
+
+// The child of `el` that carries class `cls`, created in its place in
+// TAB_PART_ORDER when missing; removed (null) when `present` is false.
+function tabPart(el, cls, tag, present) {
+  let c = null;
+  for (const ch of el.children) if (ch.classList.contains(cls)) { c = ch; break; }
+  if (!present) { if (c) c.remove(); return null; }
+  if (!c) {
+    c = document.createElement(tag);
+    c.className = cls;
+    let ref = null;
+    for (const o of TAB_PART_ORDER.slice(TAB_PART_ORDER.indexOf(cls) + 1)) {
+      for (const ch of el.children) if (ch.classList.contains(o)) { ref = ch; break; }
+      if (ref) break;
+    }
+    el.insertBefore(c, ref);
+  }
+  return c;
+}
+
+function renderChip(g) {
+  let chip = _chipEls.get(g.id);
+  if (!chip) {
+    chip = document.createElement("div");
+    chip.dataset.groupId = String(g.id);
+    chip.draggable = true;
+    const label = document.createElement("span");
+    label.className = "tab-group-name";
+    chip.appendChild(label);
+    _chipEls.set(g.id, chip);
+  }
+  const members = groupTabs(g);
+  setClass(chip, "tab-group-chip" + (g.collapsed ? " collapsed" : "") + (g.name ? "" : " unnamed"));
+  setVar(chip, "--g", groupHex(g));
+  setTitle(chip, `${groupLabel(g)} · ${members.length} tab${members.length === 1 ? "" : "s"} — click to ${g.collapsed ? "expand" : "collapse"}, right-click for options`);
+  setText(chip.firstChild, g.name);
+  let count = chip.querySelector(".tab-group-count");
+  if (g.collapsed) {
+    if (!count) { count = document.createElement("span"); count.className = "tab-group-count"; chip.appendChild(count); }
+    setText(count, String(members.length));
+  } else if (count) count.remove();
+  return chip;
+}
+
+function renderTab(t, i, g, showClose) {
+  let el = _tabEls.get(t.id);
+  if (!el) {
+    el = document.createElement("div");
+    el.dataset.tabId = String(t.id);
+    el.draggable = true;
+    _tabEls.set(t.id, el);
+  }
+  let cls = "tab" + (t.id === activeTabId ? " active" : "");
+  if (g) {
+    cls += " in-group";
+    const nextT = tabs[i + 1];
+    if (!nextT || nextT.groupId !== g.id) cls += " group-end";
+  }
+  setClass(el, cls);
+  setVar(el, "--g", g ? groupHex(g) : null);
+
+  const st = tabStatus(t);
+  const dot = tabPart(el, "tab-dot", "span", !!st);
+  if (dot) {
+    if (dot.className !== "tab-dot " + st) dot.className = "tab-dot " + st;
+    setTitle(dot, { running: "Running", failed: "Last command failed", unseen: "New output" }[st]);
+  }
+  const name = tabPart(el, "tab-name", "span", true);
+  const label = tabDisplayName(t);
+  setText(name, label);
+  setTitle(name, !t.custom && label !== t.name ? "Automatic name · double-click to rename" : "");
+
+  let prog = null;
+  forEachPane(t.layoutRoot, (p) => { if (p.progress && !prog) prog = p.progress; });
+  const pr = tabPart(el, "tab-progress", "span", !!prog);
+  if (pr) {
+    const pc = "tab-progress" + (prog.state === 2 ? " error" : "");
+    if (pr.className !== pc) pr.className = pc;
+    setText(pr, prog.state === 2 ? "✕" : prog.state === 3 ? "…" : prog.pct + "%");
+  }
+
+  const close = tabPart(el, "tab-close", "button", showClose);
+  if (close && !close.dataset.action) {
+    close.title = "Close tab (tap twice)";
+    close.innerHTML = icon("x", 12);
+    close.dataset.action = "close";
+    // Don't let the close button start a tab-drag.
+    close.draggable = false;
+  }
+  return el;
+}
+
 function renderTabBar() {
   const list = document.getElementById("tabs-list");
   if (!list) return;
   normalizeGroups();
   const showClose = tabs.length > 1;
-  const frag = document.createDocumentFragment();
+  const want = [];
   let prevGroup = null;
   tabs.forEach((t, i) => {
     const g = groupOf(t);
-    if (g && g !== prevGroup) {
-      const members = groupTabs(g);
-      const chip = document.createElement("div");
-      chip.className = "tab-group-chip" + (g.collapsed ? " collapsed" : "") + (g.name ? "" : " unnamed");
-      chip.dataset.groupId = String(g.id);
-      chip.style.setProperty("--g", groupHex(g));
-      chip.draggable = true;
-      chip.title = `${groupLabel(g)} · ${members.length} tab${members.length === 1 ? "" : "s"} — click to ${g.collapsed ? "expand" : "collapse"}, right-click for options`;
-      const label = document.createElement("span");
-      label.className = "tab-group-name";
-      label.textContent = g.name;
-      chip.appendChild(label);
-      if (g.collapsed) {
-        const n = document.createElement("span");
-        n.className = "tab-group-count";
-        n.textContent = String(members.length);
-        chip.appendChild(n);
-      }
-      frag.appendChild(chip);
-    }
+    if (g && g !== prevGroup) want.push(renderChip(g));
     prevGroup = g;
-    if (!tabIsShown(t)) return;
-
-    const el = document.createElement("div");
-    el.className = "tab" + (t.id === activeTabId ? " active" : "");
-    if (g) {
-      el.classList.add("in-group");
-      el.style.setProperty("--g", groupHex(g));
-      const nextT = tabs[i + 1];
-      if (!nextT || nextT.groupId !== g.id) el.classList.add("group-end");
-    }
-    el.dataset.tabId = String(t.id);
-    el.draggable = true;
-
-    const st = tabStatus(t);
-    if (st) {
-      const dot = document.createElement("span");
-      dot.className = "tab-dot " + st;
-      dot.title = { running: "Running", failed: "Last command failed", unseen: "New output" }[st];
-      el.appendChild(dot);
-    }
-    const name = document.createElement("span");
-    name.className = "tab-name";
-    name.textContent = tabDisplayName(t);
-    if (!t.custom && name.textContent !== t.name) name.title = "Automatic name · double-click to rename";
-    el.appendChild(name);
-
-    let prog = null;
-    forEachPane(t.layoutRoot, (p) => { if (p.progress && !prog) prog = p.progress; });
-    if (prog) {
-      const pr = document.createElement("span");
-      pr.className = "tab-progress" + (prog.state === 2 ? " error" : "");
-      pr.textContent = prog.state === 2 ? "✕" : prog.state === 3 ? "…" : prog.pct + "%";
-      el.appendChild(pr);
-    }
-
-    if (showClose) {
-      const close = document.createElement("button");
-      close.className = "tab-close";
-      close.title = "Close tab (tap twice)";
-      close.innerHTML = icon("x", 12);
-      close.dataset.action = "close";
-      // Don't let the close button start a tab-drag.
-      close.draggable = false;
-      el.appendChild(close);
-    }
-    frag.appendChild(el);
+    if (tabIsShown(t)) want.push(renderTab(t, i, g, showClose));
   });
-  // Atomic swap — no partial state ever visible, and no stale listeners can
-  // survive because we don't attach any per-tab listeners here anymore.
-  list.replaceChildren(frag);
+  // Forget tabs and groups that are gone.
+  for (const id of _tabEls.keys()) if (!tabs.some((t) => t.id === id)) _tabEls.delete(id);
+  for (const id of _chipEls.keys()) if (!groups.some((g) => g.id === id)) _chipEls.delete(id);
+  // Touch the list only when its children differ, so the element under the
+  // pointer stays put while it is pressed.
+  const cur = list.children;
+  let same = cur.length === want.length;
+  for (let k = 0; same && k < want.length; k++) same = cur[k] === want[k];
+  if (!same) list.replaceChildren(...want);
   reportTabsToNative();
 }
 
@@ -3237,9 +3296,27 @@ function installTabBarDelegates() {
     if (closeBtn) {
       e.stopPropagation();
       if (confirmCloseTap(closeBtn)) closeTab(id);
+    } else if (id === activeTabId) {
+      // Already switched on the press (mouse): the press moved the focus off
+      // the terminal, so hand it back.
+      refocusTerminal();
     } else {
       activateTab(id);
     }
+  });
+
+  // With a mouse, switch on the press, as Chrome does: a click whose pointer
+  // moves a few pixels becomes a drag and never fires "click", which made a
+  // switch take a second click. The element stays the same (the bar patches
+  // in place), so the press can still go on into a drag. Touch keeps
+  // switching on the tap: a press there may be the start of a scroll.
+  list.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse" || e.button !== 0 || e.ctrlKey || e.metaKey) return;
+    if (e.target.closest(".tab-close, .tab-group-chip")) return;
+    const tabEl = e.target.closest(".tab");
+    if (!tabEl || !list.contains(tabEl)) return;
+    const id = parseInt(tabEl.dataset.tabId, 10);
+    if (Number.isFinite(id) && id !== activeTabId) activateTab(id);
   });
 
   // Right-click (or a long press on a touch screen): the tab's group menu, or
@@ -3380,6 +3457,7 @@ function installTabBarDelegates() {
     dragId = null; dragGroup = null;
     clearDropMarkers();
     for (const el of list.querySelectorAll(".dragging")) el.classList.remove("dragging");
+    refocusTerminal();
   });
 }
 
@@ -4553,11 +4631,11 @@ function toggleMenu() {
     });
   });
 
-  // Close on outside click / Escape.
-  setTimeout(() => {
-    document.addEventListener("click", outsideClose, true);
-    document.addEventListener("keydown", escClose, true);
-  }, 0);
+  // Close on outside click / Escape. Registered at once, not on a timer, so an
+  // Esc right after opening is not lost; the click that opened the menu has
+  // already passed the document's capture phase, so it cannot close it.
+  document.addEventListener("click", outsideClose, true);
+  document.addEventListener("keydown", escClose, true);
 }
 
 function outsideClose(ev) {
