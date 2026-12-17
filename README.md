@@ -42,6 +42,8 @@ system of its own, nothing to host besides one Node process.
 **Terminal**
 
 - Tabs and split panes (right / down), restored per workspace when you come back.
+- Open the same shell on several devices at once (phone and desktop); the
+  shell takes the size of the one you are typing on.
 - Shells survive reconnects, closed tabs and server restarts. Reattaching gives
   you the exact screen back: scrollback, colours, alternate screen.
 - Search in scrollback, clickable URLs, export a pane as HTML with colours.
@@ -51,7 +53,8 @@ system of its own, nothing to host besides one Node process.
 - Clipboard from inside the shell with OSC 52 (vim, tmux, Claude Code).
 - Around 1250 colour themes ([Gogh](https://gogh-co.github.io/Gogh/)) in a
   searchable picker, and four bundled fonts (JetBrains Mono, Fira Code, IBM
-  Plex Mono, Iosevka). Theme and font are saved per account.
+  Plex Mono, Iosevka). Theme, font and size are saved per device, so a small
+  font on the phone leaves the desktop alone.
 
 **Shell integration (zsh)**
 

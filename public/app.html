@@ -42,11 +42,13 @@
   try { if (localStorage.getItem("wt.zen.v1") === "1") document.documentElement.classList.add("zen"); } catch (e) {}
 
   var p = /*__WT_PREFS__*/null;
-  /* Handed to app.js, which treats it as authoritative over the localStorage
-     cache — it is the account's setting, not this browser's. */
+  /* The account's prefs, handed to app.js (snippets, and the look for a device
+     that has none yet). The look itself is per device: this browser's saved
+     one wins, so the phone's small font never reaches the Mac. */
   window.__WT_PREFS__ = p;
   try {
-    if (!p) p = JSON.parse(localStorage.getItem("wt.prefs.v1") || "null");
+    var mine = JSON.parse(localStorage.getItem("wt.prefs.v1") || "null");
+    if (mine && mine.themeId) p = mine;
     if (!p) {
       var legacy = localStorage.getItem("wt.theme");   /* pre-Gogh setting */
       if (legacy === "eink") p = { themeId: "eink" };
@@ -112,6 +114,9 @@
 <body>
   <div class="tabs-bar" id="tabs-bar">
     <div class="tabs-list" id="tabs-list"></div>
+    <!-- Phone only (narrow screens): the strip is too small to hit, so one
+         button names the current tab and opens a list to switch between them. -->
+    <button class="tab-switch" id="tab-switch" type="button" aria-label="Switch tab"><span class="tab-switch-name"></span><span class="tab-switch-count"></span></button>
     <button class="tab-add" id="tab-add" title="New tab" aria-label="New tab"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
     <button class="menu-fab" id="menu-fab" aria-label="Menu" title="Menu">
       <span></span><span></span><span></span>

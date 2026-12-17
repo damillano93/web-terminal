@@ -6,6 +6,38 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+- `ws` 8.23.2 / 7.5.15 (GHSA-37g9-w4hg-h9qr: memory exhaustion through
+  unbounded automatic pong replies).
+- Notification Yes / No: offered only while Claude Code is the foreground
+  program, the token is invalidated by any keystroke and after 2 minutes, and
+  re-checked against the foreground program when used.
+- `/api/file` refuses cross-site and same-site requests (Sec-Fetch-Site) and
+  foreign Origins, so another site cannot trigger a download of a local file.
+- At most 8 pages per shell; notification URLs must be same-origin paths.
+
+### Added
+- On launch with nothing to restore, a start screen lists the shells still
+  alive (open one, open all, or a new terminal) instead of starting a new one.
+- Other devices on a shared shell are shown on its tab; a tab whose program
+  asked for you (OSC 9 / 777) gets a pulsing amber dot until you type in it.
+- Pinch to change the font size on a phone; tap / Cmd-click a path in the
+  output to view or download the file; long-press a tab in the phone switcher
+  to rename it; notifications open the tab they are about.
+
+### Added
+- The same session can be open on several devices at once: joining no longer
+  disconnects the other one (close code 4001 is gone). Each device has its own
+  flow control; the shell takes the size of the device that attached, typed or
+  came to the front last.
+- Phone tab switcher: under 600px wide the tab strip becomes one button with
+  the current tab's name and a count; it opens a list to switch, open or close
+  tabs (closing takes two taps), and a horizontal swipe on it steps tabs.
+
+### Changed
+- Theme, font and font size are per device (localStorage wins). The account's
+  last choice only seeds a device that has none; snippets stay per account.
+
 ## [0.4.0] — 2026-11-20
 
 ### Added

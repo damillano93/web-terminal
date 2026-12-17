@@ -9,7 +9,7 @@
 // Safari only registers a worker on a secure context, so this file is simply
 // never used over the plain-http Tailscale path. app.js checks for that.
 
-const CACHE = "wt-static-v4";
+const CACHE = "wt-static-v5";
 
 // Only assets the server stamps with ?v=<mtime>, plus the hashed files esbuild
 // emits into /lib/. A new build changes the URL, so a cached entry can never
@@ -81,24 +81,56 @@ self.addEventListener("push", (e) => {
   let p = {};
   try { p = e.data ? e.data.json() : {}; } catch (_) { p = { title: e.data ? e.data.text() : "" }; }
   const title = String(p.title || "Web Terminal").slice(0, 200);
+  const session = typeof p.session === "string" ? p.session : null;
+  const reply = typeof p.reply === "string" ? p.reply : null;
   e.waitUntil(self.registration.showNotification(title, {
     body: String(p.body || "").slice(0, 400),
     tag: p.tag || "wt",
     renotify: true,
     icon: "/icons/icon-192.png",
     badge: "/icons/icon-192.png",
-    data: { url: typeof p.url === "string" && p.url.startsWith("/") ? p.url : "/" },
+    // Yes / No where the platform shows buttons (Chrome, Android, Edge; not
+    // iOS, which only opens the app). The server checks the token.
+    actions: reply ? [{ action: "yes", title: "Yes" }, { action: "no", title: "No" }] : [],
+    // Same-origin paths only: "//host" would be protocol-relative.
+    data: { url: typeof p.url === "string" && /^\/(?![\/\\])/.test(p.url) ? p.url : "/", session, reply },
   }));
 });
 
-// Tapping it brings back the open app (or opens it).
+// A button answers in place; tapping the notification itself brings back the
+// open app (or opens it) on the terminal that asked.
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  const url = (e.notification.data && e.notification.data.url) || "/";
+  const data = e.notification.data || {};
+  const url = data.url || "/";
+  if ((e.action === "yes" || e.action === "no") && data.session && data.reply) {
+    e.waitUntil((async () => {
+      let ok = false;
+      try {
+        const r = await fetch("/api/push/reply", {
+          method: "POST",
+          credentials: "include",
+          headers: { "content-type": "application/json", "X-WT-Action": "1" },
+          body: JSON.stringify({ session: data.session, token: data.reply, answer: e.action }),
+        });
+        ok = r.ok;
+      } catch (_) {}
+      if (!ok) {
+        // Stale (the terminal moved on) or signed out: show it instead.
+        await self.registration.showNotification("Could not answer — open the terminal", {
+          tag: "wt-reply", icon: "/icons/icon-192.png", data: { url, session: data.session },
+        });
+      }
+    })());
+    return;
+  }
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     for (const w of wins) {
-      if (new URL(w.url).origin === self.location.origin && "focus" in w) return w.focus();
+      if (new URL(w.url).origin === self.location.origin && "focus" in w) {
+        if (data.session) w.postMessage({ type: "wt:open-session", session: data.session });
+        return w.focus();
+      }
     }
     return self.clients.openWindow(url);
   })());

@@ -1066,3 +1066,89 @@ main#root { flex: 1 1 auto; min-height: 0; display: flex; }
   .rename-editor .grp-name, .group-editor .grp-name { font-size: 16px; }
   .ctx-menu.rename-editor .rn-actions button { padding: 10px 16px; }
 }
+
+/* ---- Phone tab switcher (see updateTabSwitch in app.src.js) ----------- */
+.tab-switch { display: none; }
+@media (max-width: 600px) {
+  /* The strip of slivers goes; one button names the current tab. */
+  .tabs-list { display: none; }
+  .tab-switch {
+    display: flex; align-items: center; gap: 8px;
+    flex: 1 1 auto; min-width: 0; height: 100%;
+    margin: 0; padding: 0 10px; border: 0; background: transparent;
+    color: var(--fg); font: inherit; font-size: 13px; text-align: left;
+    cursor: pointer; touch-action: pan-y;
+  }
+  .tab-switch:active { background: var(--bg-elev-2); }
+  .tab-switch-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tab-switch-count {
+    flex: 0 0 auto; font-family: var(--font-mono); font-size: 11px; color: var(--muted);
+    padding: 1px 7px; border: 1px solid var(--border); border-radius: 999px;
+  }
+  .tab-switch-count:empty { display: none; }
+  /* Another tab has news (running / failed / unseen output). */
+  .tab-switch.has-news .tab-switch-count { color: var(--accent); border-color: var(--accent); }
+
+  .tab-sheet { width: calc(100vw - 24px); max-width: none; }
+  .tab-sheet .sess-list { max-height: 60vh; }
+  .tab-sheet-row {
+    grid-template-columns: 1fr auto auto; grid-template-rows: auto auto;
+    row-gap: 2px; column-gap: 10px; padding: 10px 12px; min-height: 52px;
+  }
+  .tab-sheet-row .sess-id {
+    grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: 6px;
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.95em;
+  }
+  .tab-sheet-row .sess-info {
+    grid-column: 1; grid-row: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .tab-sheet-row .sess-tag { grid-column: 2; grid-row: 1 / span 2; }
+  .tab-sheet-row .sess-kill { grid-column: 3; grid-row: 1 / span 2; min-width: 36px; height: 36px; }
+  .tab-sheet-row.current { border-color: var(--accent); }
+  .tab-sheet-group { width: 4px; height: 14px; border-radius: 2px; flex: 0 0 auto; }
+  .tab-sheet .modal-btn { padding: 10px 16px; display: inline-flex; align-items: center; gap: 6px; }
+}
+
+/* ---- Tab extras: other devices, "waiting for you" ---------------------- */
+.tab-peers { display: inline-flex; align-items: center; color: var(--muted); flex: 0 0 auto; }
+.tab.active .tab-peers { color: var(--accent); }
+/* Claude Code (or any program) asked for you: amber, and it pulses. */
+.tab-dot.attention { background: var(--warning, #d29922); animation: wt-pulse 0.9s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .tab-dot.attention { animation: none; } }
+@media (max-width: 600px) {
+  .tab-switch.has-attention .tab-switch-count { color: var(--warning, #d29922); border-color: var(--warning, #d29922); }
+  .tab-sheet-row .sess-info { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+}
+
+/* ---- File viewer (tap a path in the output) ----------------------------- */
+.file-viewer { max-height: 90vh; display: flex; flex-direction: column; }
+.file-viewer .fv-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-viewer .fv-path { word-break: break-all; }
+.file-viewer .fv-body { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; justify-content: center; align-items: flex-start; }
+.file-viewer .fv-body img, .file-viewer .fv-body video { max-width: 100%; max-height: 65vh; object-fit: contain; }
+.file-viewer .fv-body audio { width: 100%; }
+.file-viewer .fv-body pre {
+  margin: 0; width: 100%; max-height: 65vh; overflow: auto; padding: 10px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+  font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; word-break: break-word;
+}
+.file-viewer .modal-btn { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+
+/* Start screen (app opened with nothing to restore, shells alive). */
+.start-card .modal-btn { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 600px) {
+  .start-card { width: calc(100vw - 24px); max-width: none; }
+  .start-card .sess-row { grid-template-columns: 1fr auto auto; row-gap: 2px; }
+  .start-card .sess-id { grid-column: 1; grid-row: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .start-card .sess-info { grid-column: 1; grid-row: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .start-card .sess-tag { grid-column: 2; grid-row: 1 / span 2; }
+  .start-card .sess-kill { grid-column: 3; grid-row: 1 / span 2; min-width: 36px; height: 36px; }
+  .start-card .modal-btn { padding: 10px 16px; }
+}
+.file-viewer .fv-pdf { width: 100%; height: 65vh; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+.file-viewer .fv-status { min-height: 1.2em; margin-top: 8px; font-size: 0.84em; color: var(--muted); text-align: right; }
+.file-viewer .fv-actions { flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .file-viewer { width: calc(100vw - 24px); max-width: none; }
+  .file-viewer .fv-actions .modal-btn { flex: 1 1 40%; justify-content: center; padding: 10px 12px; }
+}

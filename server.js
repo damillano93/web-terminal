@@ -334,6 +334,13 @@ class HostClient {
 const host = new HostClient();
 
 const OUTPUT_COALESCE_MS = 6;
+// Pages attached to one shell at once; each one costs a headless mirror.
+const MAX_CLIENTS_PER_SESSION = 8;
+// Notifications that are a question with a yes/no answer.
+const PUSH_REPLY_RE = /\b(permission|approve|allow|proceed|confirm)\b/i;
+const PUSH_REPLY_TTL_MS = 2 * 60 * 1000;
+// Foreground programs whose prompts the Yes / No buttons may answer.
+const PUSH_REPLY_PROGRAMS = new Set(["claude"]);
 const OUTPUT_FLUSH_BYTES = 64 * 1024;
 
 // ---------------------------------------------------------------------------
@@ -367,25 +374,86 @@ class Session {
     this.lastDataAt = meta.lastDataAt || this.createdAt;
     this.exited = !!meta.exited;
     this.exitInfo = meta.exitInfo || null;
-    this.ws = null;
+    // Every page attached to this shell right now (phone and Mac at the same
+    // time, say): ws -> { ws, flow, out, outTimer, visible, cols, rows }. Each
+    // one gets the output, and each one has its own flow control, so a slow
+    // phone link never holds the Mac back.
+    this.clients = new Map();
+    // The PTY has one size. It follows the device being used: the one that
+    // attached, typed or came to the front last.
+    this.activeWs = null;
     this.inputLine = "";
-    // What the attached page last reported: is this terminal on screen and
-    // the window focused? Only then is a push redundant.
-    this.visible = false;
-    this.flow = null;          // per-attachment flow state, see attach()
     this.watcher = new PUSH.Watcher((title, body) => this.pushNotify(title, body));
+    // Which mouse encoding the program asked for (DECSET 1005/1006/1015/1016).
+    // The serializer behind snapshots and resyncs keeps the tracking mode but
+    // drops the encoding, so a reattached page would fall back to X10 reports
+    // that cannot express columns past 95 and turn into typed garbage.
+    this.mouseEncoding = null;
+    this._modeTail = "";
     if (this.exited) this.scheduleCleanup();
+  }
+
+  trackMouseEncoding(d) {
+    const s = this._modeTail + d;
+    this._modeTail = s.slice(-24);
+    if (s.indexOf("\x1b[?") === -1 && s.indexOf("\x1bc") === -1) return;
+    const re = /\x1b\[\?([0-9;]+)([hl])|\x1bc/g;
+    let m;
+    while ((m = re.exec(s)) !== null) {
+      if (!m[1]) { this.mouseEncoding = null; continue; }
+      for (const mode of m[1].split(";")) {
+        if (mode === "1005" || mode === "1006" || mode === "1015" || mode === "1016") {
+          if (m[2] === "h") this.mouseEncoding = mode;
+          else if (this.mouseEncoding === mode) this.mouseEncoding = null;
+        }
+      }
+    }
+  }
+
+  withMouseEncoding(snap) {
+    if (!snap || !this.mouseEncoding) return snap;
+    if (!/\x1b\[\?100[0-3]h/.test(snap)) return snap;
+    return snap + "\x1b[?" + this.mouseEncoding + "h";
+  }
+
+  get attached() {
+    for (const c of this.clients.values()) if (c.ws.readyState === 1) return true;
+    return false;
   }
 
   // Something worth a notification happened in this terminal. The page shows
   // its own while someone is looking; a push is for when nobody is.
   pushNotify(title, body) {
     if (!PUSH.enabled() || !PUSH.count(this.owner)) return;
-    if (this.ws && this.ws.readyState === 1 && this.visible) return;
+    for (const c of this.clients.values()) if (c.ws.readyState === 1 && c.visible) return;
     const now = Date.now();
     if (this._pushAt && now - this._pushAt < PUSH.MIN_GAP_MS) return;
     this._pushAt = now;
-    PUSH.send(this.owner, { title, body, tag: "wt-" + this.id, topic: "wt" + this.id.slice(0, 20), url: "/" })
+    // A program asking for a yes/no (Claude Code's permission prompt) gets
+    // Yes / No buttons on the notification where the platform has them. The
+    // token is single-use and only the newest one counts: answering an old
+    // notification after the terminal moved on must never type into it.
+    //
+    // Any program can print an OSC 9 that says "permission", so the buttons
+    // are offered only while Claude Code itself is in the foreground, the
+    // token dies on the next keystroke or after PUSH_REPLY_TTL_MS, and the
+    // title says who is asking rather than repeating the program's text.
+    this._reply = null;
+    const ws = workspaceOfSession(this.owner, this.id);
+    const url = "/" + (ws ? "?w=" + encodeURIComponent(ws) : "") + "#session=" + this.id;
+    const wantsReply = PUSH_REPLY_RE.test(title + " " + body);
+    (wantsReply ? this.foregroundProcess() : Promise.resolve(""))
+      .then((fg) => {
+        let reply = null;
+        if (wantsReply && PUSH_REPLY_PROGRAMS.has(fg)) {
+          reply = crypto.randomBytes(16).toString("hex");
+          this._reply = { token: reply, at: Date.now() };
+          body = title + (body ? " — " + body : "");
+          title = "Claude Code is waiting for a yes/no";
+        }
+        return PUSH.send(this.owner, { title, body, tag: "wt-" + this.id, topic: "wt" + this.id.slice(0, 20), url,
+          session: this.id, reply });
+      })
       .then((r) => audit("push_sent", { id: this.id, owner: this.owner, ...r }))
       .catch(() => {});
   }
@@ -399,6 +467,26 @@ class Session {
     return new Session(r.session);
   }
 
+  // Tell every attached page which OTHER devices have this shell open, so the
+  // tab can say "also on iPhone".
+  broadcastPeers() {
+    for (const c of this.clients.values()) {
+      if (c.ws.readyState !== 1) continue;
+      const others = [];
+      for (const o of this.clients.values()) if (o !== c && o.ws.readyState === 1) others.push(o.label);
+      // owner: whether the shell has THIS page's size. A page that is not the
+      // owner asks for it back (claim) as soon as someone uses it.
+      try { c.ws.send(JSON.stringify({ t: "peers", others, owner: this.activeWs === c.ws })); } catch (_) {}
+    }
+  }
+
+  sendAll(obj) {
+    const m = JSON.stringify(obj);
+    for (const c of this.clients.values()) {
+      if (c.ws.readyState === 1) { try { c.ws.send(m); } catch (_) {} }
+    }
+  }
+
   // Output is coalesced for a few milliseconds: a redraw arrives from the PTY
   // as dozens of small chunks, and one frame instead of dozens saves headers,
   // JSON wrapping and round trips on a slow link. A lone keystroke echo goes
@@ -406,46 +494,51 @@ class Session {
   onData(d, seq) {
     this.lastDataAt = Date.now();
     try { this.watcher.scan(d); } catch (_) {}
-    const f = this.flow;
-    if (f) {
-      if (f.pending) f.pending.push([seq, d]);
-      else if (f.mirror) f.mirror.write(d);
+    try { this.trackMouseEncoding(d); } catch (_) {}
+    for (const c of this.clients.values()) {
+      const f = c.flow;
+      if (f) {
+        if (f.pending) f.pending.push([seq, d]);
+        else if (f.mirror) f.mirror.write(d);
+      }
+      if (c.ws.readyState !== 1) continue;
+      // Still joining: kept until its snapshot is out, then sent after it.
+      if (c.early) { c.early.push([seq, d]); continue; }
+      // Behind: the mirror has it; the resync will show its result.
+      if (f && f.behind) continue;
+      c.out += d;
+      if (c.out.length >= OUTPUT_FLUSH_BYTES) this.flushOutput(c);
+      else if (!c.outTimer) c.outTimer = setTimeout(() => this.flushOutput(c), OUTPUT_COALESCE_MS);
     }
-    if (!this.ws || this.ws.readyState !== 1) return;
-    // Behind: the mirror has it; the resync will show its result.
-    if (f && f.behind) return;
-    this._out = (this._out || "") + d;
-    if (this._out.length >= OUTPUT_FLUSH_BYTES) return this.flushOutput();
-    if (!this._outTimer) this._outTimer = setTimeout(() => this.flushOutput(), OUTPUT_COALESCE_MS);
   }
 
-  flushOutput() {
-    if (this._outTimer) { clearTimeout(this._outTimer); this._outTimer = null; }
-    const d = this._out;
-    this._out = "";
-    if (!d || !this.ws || this.ws.readyState !== 1) return;
-    const f = this.flow;
+  flushOutput(c) {
+    if (c.outTimer) { clearTimeout(c.outTimer); c.outTimer = null; }
+    const d = c.out;
+    c.out = "";
+    if (!d || c.ws.readyState !== 1) return;
+    const f = c.flow;
     if (f && f.mirror) {
-      if (f.hold) { this._out = d; return; }          // a resync is being built
+      if (f.hold) { c.out = d; return; }              // a resync is being built
       if (f.sent - f.acked > FLOW_WINDOW) {           // link saturated: skip ahead
         f.behind = true;
         f.stalls++;
         return;
       }
     }
-    try { this.ws.send(JSON.stringify({ t: "d", d })); } catch (_) {}
+    try { c.ws.send(JSON.stringify({ t: "d", d })); } catch (_) {}
     if (f && f.mirror) {
       f.sent += d.length;
-      this.markSent(f);
+      this.markSent(c, f);
     }
   }
 
   // Remember where the client's screen is, as a marker on the top line of the
   // mirror's viewport, so a resync knows how many lines scrolled past unseen.
-  markSent(f) {
+  markSent(c, f) {
     const m = f.mirror;
     m.write("", () => {
-      if (this.flow !== f || m.buffer.active.type !== "normal") return;
+      if (c.flow !== f || m.buffer.active.type !== "normal") return;
       const mk = m.registerMarker(-m.buffer.active.cursorY);
       if (!mk) return;
       if (f.mark) f.mark.dispose();
@@ -453,21 +546,22 @@ class Session {
     });
   }
 
-  onAck(n) {
-    const f = this.flow;
+  onAck(ws, n) {
+    const c = this.clients.get(ws);
+    const f = c && c.flow;
     if (!f || !Number.isFinite(n)) return;
     f.acked = Math.max(f.acked, Math.min(n, f.sent));
-    if (f.behind && f.sent - f.acked <= FLOW_WINDOW / 2) this.resync(f);
+    if (f.behind && f.sent - f.acked <= FLOW_WINDOW / 2) this.resync(c, f);
   }
 
   // Replace the client's stale screen with the mirror's current one.
-  resync(f) {
-    const ws = this.ws, m = f.mirror;
+  resync(c, f) {
+    const m = f.mirror;
     f.behind = false;
     f.hold = true;       // output from now on is newer than the snapshot: queue it
-    this._out = "";      // everything before now is in the mirror
+    c.out = "";          // everything before now is in the mirror
     m.write("", () => {
-      if (this.flow !== f || this.ws !== ws) return;
+      if (c.flow !== f || this.clients.get(c.ws) !== c) return;
       let skipped = 0;
       if (m.buffer.active.type === "normal") {
         const top = m.buffer.active.baseY;
@@ -475,19 +569,19 @@ class Session {
       }
       const scrollback = Math.min(skipped, RESYNC_SCROLLBACK_MAX);
       let d = "";
-      try { d = f.serializer.serialize({ scrollback }); } catch (_) {}
-      try { ws.send(JSON.stringify({ t: "resync", d, skipped })); } catch (_) {}
+      try { d = this.withMouseEncoding(f.serializer.serialize({ scrollback })); } catch (_) {}
+      try { c.ws.send(JSON.stringify({ t: "resync", d, skipped })); } catch (_) {}
       f.sent += d.length;
       f.resyncs++;
       f.hold = false;
-      this.markSent(f);
-      if (this._out) this.flushOutput();
+      this.markSent(c, f);
+      if (c.out) this.flushOutput(c);
     });
   }
 
-  dropFlow() {
-    const f = this.flow;
-    this.flow = null;
+  dropFlow(c) {
+    const f = c.flow;
+    c.flow = null;
     if (!f) return;
     if (f.stalls || f.resyncs) audit("flow_summary", { id: this.id, owner: this.owner, stalls: f.stalls, resyncs: f.resyncs, sent: f.sent });
     try { f.mark && f.mark.dispose(); } catch (_) {}
@@ -498,11 +592,10 @@ class Session {
     if (this.exited) return;
     this.exited = true;
     this.exitInfo = { exitCode, signal };
-    this.flushOutput();
+    this._reply = null;
+    for (const c of this.clients.values()) this.flushOutput(c);
     audit("session_exit", { id: this.id, owner: this.owner, exitCode, signal });
-    if (this.ws && this.ws.readyState === 1) {
-      try { this.ws.send(JSON.stringify({ t: "exit", exitCode, signal })); } catch (_) {}
-    }
+    this.sendAll({ t: "exit", exitCode, signal });
     this.scheduleCleanup();
   }
 
@@ -512,22 +605,24 @@ class Session {
   }
 
   // The exact screen (with scrollback, colours, alternate screen and modes),
-  // rebuilt by the host's mirror, instead of replaying raw output.
-  async attach(ws, flow) {
-    if (this.ws && this.ws !== ws) {
-      this.ws._wtReplacedAt = Date.now();
-      try { this.ws.close(4001, "replaced by new connection"); } catch (_) {}
-    }
-    this.ws = ws;
-    this.dropFlow();
+  // rebuilt by the host's mirror, instead of replaying raw output. Joining
+  // does not disconnect anyone else already attached.
+  async attach(ws, flow, label) {
+    const c = { ws, flow: null, out: "", outTimer: null, visible: false, cols: 0, rows: 0, early: null, label: label || "Browser" };
+    this.clients.set(ws, c);
+    this.activeWs = ws;
+    this.broadcastPeers();
     // The mirror starts from the same snapshot the client gets; data that
     // reaches us while it is being fetched is held and replayed by stamp.
     const f = flow ? { pending: [], mirror: null, serializer: null, mark: null,
       sent: 0, acked: 0, behind: false, hold: false, stalls: 0, resyncs: 0 } : null;
-    this.flow = f;
+    c.flow = f;
+    // Hold live output until the snapshot is out, or it would arrive first.
+    c.early = [];
     let snap = "", snapSeq = 0;
-    try { const r = await host.call({ op: "snapshot", id: this.id }); snap = r.d || ""; snapSeq = r._seq || 0; } catch (_) {}
-    if (f && this.flow === f) {
+    try { const r = await host.call({ op: "snapshot", id: this.id }); snap = this.withMouseEncoding(r.d || ""); snapSeq = r._seq || 0; } catch (_) {}
+    if (this.clients.get(ws) !== c) return;
+    if (f && c.flow === f) {
       const m = new HeadlessTerminal({ cols: this.cols, rows: this.rows, scrollback: MIRROR_SCROLLBACK, allowProposedApi: true });
       const ser = new SerializeAddon();
       m.loadAddon(ser);
@@ -536,29 +631,62 @@ class Session {
       f.pending = null;
       f.mirror = m;
       f.serializer = ser;
-      this.markSent(f);
+      this.markSent(c, f);
     }
-    if (this.ws !== ws) return;
+    const early = c.early;
+    c.early = null;
     try { ws.send(JSON.stringify({ t: "snap", d: snap })); } catch (_) {}
+    // What arrived after the snapshot was taken follows it.
+    for (const [seq, d] of early) if (seq > snapSeq) c.out += d;
+    if (c.out) this.flushOutput(c);
     if (this.exited) {
       try { ws.send(JSON.stringify({ t: "exit", ...this.exitInfo })); } catch (_) {}
     }
   }
 
   detach(ws) {
-    if (this.ws === ws) {
-      if (this._outTimer) { clearTimeout(this._outTimer); this._outTimer = null; }
-      this._out = "";
-      this.ws = null;
-      this.visible = false;
-      this.dropFlow();
+    const c = this.clients.get(ws);
+    if (!c) return;
+    if (c.outTimer) { clearTimeout(c.outTimer); c.outTimer = null; }
+    c.out = "";
+    this.dropFlow(c);
+    this.clients.delete(ws);
+    this.broadcastPeers();
+    if (this.activeWs === ws) {
+      this.activeWs = null;
+      // Hand the size to whoever is still here and looking.
+      let next = null;
+      for (const o of this.clients.values()) if (o.cols && (!next || o.visible)) next = o;
+      if (next) this.makeActive(next.ws);
     }
+  }
+
+  // A client reported its size. Only the active device sets the PTY's.
+  clientResize(ws, cols, rows) {
+    const c = this.clients.get(ws);
+    if (!c) return;
+    c.cols = cols;
+    c.rows = rows;
+    if (this.activeWs === ws || this.clients.size === 1) this.resize(cols, rows);
+  }
+
+  // This device is the one in use now (it typed or came to the front): the
+  // shell takes its size, so full-screen apps redraw for that screen.
+  makeActive(ws) {
+    const c = this.clients.get(ws);
+    if (!c) return;
+    const changed = this.activeWs !== ws;
+    this.activeWs = ws;
+    if (changed) this.broadcastPeers();
+    if (c.cols && c.rows && (c.cols !== this.cols || c.rows !== this.rows)) this.resize(c.cols, c.rows);
   }
 
   resize(cols, rows) {
     this.cols = cols;
     this.rows = rows;
-    if (this.flow && this.flow.mirror) { try { this.flow.mirror.resize(cols, rows); } catch (_) {} }
+    for (const c of this.clients.values()) {
+      if (c.flow && c.flow.mirror) { try { c.flow.mirror.resize(cols, rows); } catch (_) {} }
+    }
     if (!this.exited) host.send({ op: "resize", id: this.id, cols, rows });
   }
 
@@ -594,9 +722,7 @@ class Session {
     const cleaned = d.replace(MOUSE_REPORT_RE, "");
     if (cleaned !== d && !this._healedShell) {
       this._healedShell = true;
-      if (this.ws && this.ws.readyState === 1) {
-        try { this.ws.send(JSON.stringify({ t: "d", d: MOUSE_TRACKING_OFF })); } catch (_) {}
-      }
+      this.sendAll({ t: "d", d: MOUSE_TRACKING_OFF });
       audit("mouse_reports_dropped", { id: this.id, owner: this.owner, fg });
     }
     return cleaned;
@@ -619,11 +745,11 @@ class Session {
     this._destroyed = true;
     sessions.delete(this.id);
     audit("session_destroy", { id: this.id, owner: this.owner, reason });
-    this.dropFlow();
-    host.send({ op: "kill", id: this.id });
-    if (this.ws && this.ws.readyState === 1) {
-      try { this.ws.close(4002, "session destroyed"); } catch (_) {}
+    for (const c of this.clients.values()) {
+      this.dropFlow(c);
+      if (c.ws.readyState === 1) { try { c.ws.close(4002, "session destroyed"); } catch (_) {} }
     }
+    host.send({ op: "kill", id: this.id });
   }
 }
 
@@ -1365,7 +1491,8 @@ app.get("/api/sessions", requireAuth, async (req, res) => {
     cols: s.cols,
     rows: s.rows,
     exited: !!s.exited,
-    attached: !!s.ws,
+    attached: s.attached,
+    devices: s.clients.size,
     createdAt: s.createdAt,
     lastDataAt: s.lastDataAt,
   })));
@@ -1411,6 +1538,139 @@ app.delete("/api/sessions/:id", requireAuth, (req, res) => {
   if (!s || s.owner !== currentUser(req)) return res.status(404).json({ error: "not found" });
   s.destroy("api-kill");
   res.status(204).end();
+});
+
+// The workspace (layout) a session is open in, newest first: a notification
+// tap opens that one instead of whatever workspace the app last showed.
+function workspaceOfSession(owner, sessionId) {
+  let best = null, at = -1;
+  const has = (node) => {
+    if (!node || typeof node !== "object") return false;
+    if (node.sessionId === sessionId) return true;
+    for (const v of Object.values(node)) if (v && typeof v === "object" && has(v)) return true;
+    return false;
+  };
+  for (const [id, w] of workspaces) {
+    if (w.owner !== owner || !Array.isArray(w.tabs)) continue;
+    if ((w.updatedAt || 0) > at && w.tabs.some((t) => has(t))) { best = id; at = w.updatedAt || 0; }
+  }
+  return best;
+}
+
+// Yes / No pressed on a notification (sw.js). Enter picks the highlighted
+// "Yes" of Claude Code's prompt; Esc declines it.
+app.post("/api/push/reply", requireAuth, express.json({ limit: "2kb" }), async (req, res) => {
+  if (req.get("x-wt-action") !== "1" || !isAllowedOrigin(req.headers.origin)) return res.status(403).json({ error: "forbidden" });
+  const b = req.body || {};
+  const s = sessions.get(String(b.session || "").slice(0, 64));
+  if (!s || s.owner !== currentUser(req) || s.exited) return res.status(404).json({ error: "not found" });
+  const r = s._reply;
+  // Still Claude Code in front? If it exited, Enter would go to the shell.
+  if (r && !PUSH_REPLY_PROGRAMS.has(await s.foregroundProcess())) s._reply = null;
+  if (s._reply !== r) { audit("push_reply_stale", { id: s.id, me: currentUser(req), why: "fg" }); return res.status(409).json({ error: "stale" }); }
+  const ok = r && typeof b.token === "string" && b.token.length === r.token.length &&
+    crypto.timingSafeEqual(Buffer.from(b.token), Buffer.from(r.token)) && Date.now() - r.at < PUSH_REPLY_TTL_MS;
+  if (!ok) { audit("push_reply_stale", { id: s.id, me: currentUser(req) }); return res.status(409).json({ error: "stale" }); }
+  s._reply = null;
+  const answer = b.answer === "yes" ? "yes" : "no";
+  s.write(answer === "yes" ? "\r" : "\x1b");
+  audit("push_reply", { id: s.id, me: currentUser(req), answer });
+  res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// API: files named in the terminal (tap a path to see or download it)
+// ---------------------------------------------------------------------------
+// Reads only what the signed-in user's own shell could read anyway. Nothing is
+// ever served as HTML or SVG and every response carries a sandbox CSP, so a
+// file cannot run script on this origin.
+const FILE_MAX_BYTES = 50 * 1024 * 1024;
+const FILE_TYPES = {
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",
+  avif: "image/avif", bmp: "image/bmp", ico: "image/x-icon",
+  pdf: "application/pdf", mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm",
+  mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", ogg: "audio/ogg",
+};
+function resolveUserPath(p) {
+  if (typeof p !== "string" || !p || p.length > 4096 || p.includes("\0")) return null;
+  if (p === "~" || p.startsWith("~/")) p = path.join(os.homedir(), p.slice(1));
+  if (!path.isAbsolute(p)) return null;
+  return path.normalize(p);
+}
+function fileKind(file, head) {
+  const ext = path.extname(file).slice(1).toLowerCase();
+  const type = FILE_TYPES[ext];
+  if (type) return { kind: type.split("/")[0] === "application" ? "pdf" : type.split("/")[0], type };
+  if (head && head.includes(0)) return { kind: "binary", type: "application/octet-stream" };
+  return { kind: "text", type: "text/plain; charset=utf-8" };
+}
+function readHead(file) {
+  try {
+    const fd = fs.openSync(file, "r");
+    const b = Buffer.alloc(4096);
+    const n = fs.readSync(fd, b, 0, 4096, 0);
+    fs.closeSync(fd);
+    return b.subarray(0, n);
+  } catch (_) { return null; }
+}
+
+// The page fetches these same-origin. A link on another site would still carry
+// the Lax cookie on a top-level navigation and trigger a download of any file:
+// refuse cross-site and same-site requests (Sec-Fetch-Site), and foreign Origins.
+function fileRequestOk(req) {
+  const site = req.get("sec-fetch-site");
+  if (site === "cross-site" || site === "same-site") return false;
+  if (req.headers.origin && !isAllowedOrigin(req.headers.origin)) return false;
+  return true;
+}
+
+app.post("/api/file/stat", requireAuth, express.json({ limit: "64kb" }), (req, res) => {
+  if (!fileRequestOk(req)) return res.status(403).json({ error: "forbidden" });
+  const list = Array.isArray(req.body && req.body.paths) ? req.body.paths.slice(0, 40) : [];
+  const out = {};
+  for (const raw of list) {
+    const file = resolveUserPath(raw);
+    if (!file) continue;
+    try {
+      const st = fs.statSync(file);
+      if (!st.isFile()) continue;
+      out[raw] = { path: file, size: st.size, ...fileKind(file, readHead(file)) };
+    } catch (_) {}
+  }
+  res.json({ files: out });
+});
+
+app.get("/api/file", requireAuth, (req, res) => {
+  if (!fileRequestOk(req)) { audit("file_view_rejected", { ip: req.ip, site: req.get("sec-fetch-site") || "" }); return res.status(403).end(); }
+  const file = resolveUserPath(req.query.path);
+  if (!file) return res.status(400).end();
+  let st;
+  try { st = fs.statSync(file); } catch (_) { return res.status(404).end(); }
+  if (!st.isFile()) return res.status(404).end();
+  if (st.size > FILE_MAX_BYTES) return res.status(413).end();
+  const { type } = fileKind(file, readHead(file));
+  const name = path.basename(file).replace(/[^\w.\- ]/g, "_");
+  audit("file_view", { me: currentUser(req), path: file, size: st.size, dl: req.query.dl === "1" });
+  // PDF viewers refuse a sandboxed document; a PDF cannot script this origin.
+  // A PDF is shown inside the viewer (an iframe of this origin), so it may be
+  // framed by this origin; everything else may not be framed at all.
+  const pdf = type === "application/pdf";
+  const csp = pdf ? "default-src 'none'; object-src 'self'; frame-ancestors 'self'"
+    : "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'";
+  // sendFile: Range requests, which Safari needs before it plays a video.
+  res.sendFile(file, {
+    dotfiles: "allow",
+    lastModified: false,
+    etag: false,
+    headers: {
+      "Content-Type": type,
+      "Content-Security-Policy": csp,
+      "X-Frame-Options": pdf ? "SAMEORIGIN" : "DENY",
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "no-store",
+      "Content-Disposition": (req.query.dl === "1" || type === "application/octet-stream" ? "attachment" : "inline") + '; filename="' + name + '"',
+    },
+  }, (err) => { if (err && !res.headersSent) res.status(404).end(); });
 });
 
 // ---------------------------------------------------------------------------
@@ -1606,6 +1866,22 @@ app.delete("/api/workspace/:id", requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
+// What to call the device behind a connection ("iPhone", "Mac"...). The page
+// says (it can tell an iPad from a Mac, the user agent cannot); the user agent
+// is the fallback. Only a short plain word gets through.
+function deviceLabel(req) {
+  const q = typeof req.query.dev === "string" ? req.query.dev.trim() : "";
+  if (/^[A-Za-z0-9 ]{1,24}$/.test(q)) return q;
+  const ua = String(req.headers["user-agent"] || "");
+  if (/iPhone/.test(ua)) return "iPhone";
+  if (/iPad/.test(ua)) return "iPad";
+  if (/Android/.test(ua)) return "Android";
+  if (/Macintosh/.test(ua)) return "Mac";
+  if (/Windows/.test(ua)) return "Windows";
+  if (/Linux/.test(ua)) return "Linux";
+  return "Browser";
+}
+
 // ---------------------------------------------------------------------------
 // Terminal WebSocket
 // ---------------------------------------------------------------------------
@@ -1659,6 +1935,11 @@ app.ws("/ws/term", async (ws, req) => {
   let session;
   let fresh = false;
   const existing = requestedId ? sessions.get(requestedId) : null;
+  if (existing && existing.owner === me && existing.clients.size >= MAX_CLIENTS_PER_SESSION) {
+    audit("session_client_cap", { id: requestedId, ip, me });
+    try { ws.close(1013, "too many devices on this session"); } catch (_) {}
+    return;
+  }
   if (existing && existing.owner === me) {
     session = existing;
     audit("session_attach", { id: requestedId, ip, me, ua: String(req.headers["user-agent"] || "").slice(0, 120), deflate: !!(ws._extensions && ws._extensions["permessage-deflate"]) });
@@ -1687,13 +1968,16 @@ app.ws("/ws/term", async (ws, req) => {
   try {
     ws.send(JSON.stringify({ t: "session", id: session.id, fresh, cols: session.cols, rows: session.rows }));
   } catch (_) {}
-  await session.attach(ws, req.query.flow === "1");
+  await session.attach(ws, req.query.flow === "1", deviceLabel(req));
 
   let chain = Promise.resolve();
   const process1 = async (raw) => {
     let msg;
     try { msg = JSON.parse(raw.toString()); } catch { return; }
     if (msg.t === "i" && typeof msg.d === "string") {
+      // Someone typed: a pending notification answer is about a screen that
+      // no longer exists.
+      session._reply = null;
       const d = await session.filterInput(msg.d);
       if (!d) return;
       for (const ch of d) {
@@ -1703,19 +1987,27 @@ app.ws("/ws/term", async (ws, req) => {
           if (session.inputLine.length > 4096) session.inputLine = session.inputLine.slice(-4096);
         }
       }
+      if (session.activeWs !== ws) session.makeActive(ws);
       session.write(d);
     } else if (msg.t === "r") {
       const c = clamp(parseInt(msg.cols, 10), 10, 1000, session.cols);
       const r = clamp(parseInt(msg.rows, 10), 5, 500, session.rows);
-      session.resize(c, r);
+      session.clientResize(ws, c, r);
     } else if (msg.t === "kill") {
       session.destroy("client-kill");
+    } else if (msg.t === "claim") {
+      // The page is being used (mouse, key, focus): give the shell its size.
+      if (session.activeWs !== ws) session.makeActive(ws);
     } else if (msg.t === "ping") {
       try { ws.send(JSON.stringify({ t: "pong" })); } catch (_) {}
     } else if (msg.t === "ack") {
-      if (session.ws === ws) session.onAck(Number(msg.n));
+      session.onAck(ws, Number(msg.n));
     } else if (msg.t === "vis") {
-      if (session.ws === ws) session.visible = !!msg.v;
+      const c = session.clients.get(ws);
+      if (c) {
+        c.visible = !!msg.v;
+        if (c.visible && session.activeWs !== ws) session.makeActive(ws);
+      }
     }
   };
   handler = (raw) => { chain = chain.then(() => process1(raw)).catch(() => {}); };
@@ -1724,11 +2016,10 @@ app.ws("/ws/term", async (ws, req) => {
   const openedAt = Date.now();
   ws.on("close", (code, reason) => {
     session.flushInputLine(ip);
-    // Who ended it and how: 4001 = another client took the session over;
-    // 1005/1006 = the peer (browser or Cloudflare) dropped it without a reason.
+    // Who ended it and how: 1005/1006 = the peer (browser or Cloudflare) dropped it without a reason.
     audit("ws_close", {
       id: session.id, ip, me, code, reason: String(reason || "").slice(0, 80),
-      ms: Date.now() - openedAt, replaced: !!ws._wtReplacedAt,
+      ms: Date.now() - openedAt, devices: session.clients.size,
       ua: String(req.headers["user-agent"] || "").slice(0, 120),
     });
     session.detach(ws);
@@ -1749,7 +2040,7 @@ function shutdown(signal) {
   persistPrefs(true);
   // The shells live in pty-host and outlive this process; just let clients go.
   for (const s of sessions.values()) {
-    try { s.ws && s.ws.close(1012, "server restart"); } catch (_) {}
+    for (const c of s.clients.values()) { try { c.ws.close(1012, "server restart"); } catch (_) {} }
   }
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(1), 5000).unref();

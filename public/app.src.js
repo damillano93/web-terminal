@@ -52,6 +52,8 @@ const ICON_PATHS = {
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   logout: '<path d="M9 21H3V3h6M16 17l5-5-5-5M21 12H9"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',
+  devices: '<rect x="2" y="4" width="14" height="11" rx="1"/><path d="M6 19h6M9 15v4"/><rect x="17" y="9" width="5" height="11" rx="1"/>',
+  file: '<path d="M14 2H4v20h16V8z"/><path d="M14 2v6h6"/>',
 };
 // Square corners for every <rect>, whatever the path table above says.
 for (const k in ICON_PATHS) ICON_PATHS[k] = ICON_PATHS[k].replace(/ rx="[^"]*"/g, "");
@@ -258,16 +260,19 @@ const FONT_SIZE_MIN = 8;
 const FONT_SIZE_MAX = 32;
 
 // ---------------------------------------------------------------------------
-// Preferences — stored per ACCOUNT on the server, cached per browser
+// Preferences — the look is per DEVICE, snippets are per account
 // ---------------------------------------------------------------------------
-// The server inlines the account's prefs into the HTML (window.__WT_PREFS__)
-// and app.html applies them before the first paint, so switching machines
-// carries the look across with no flash of the wrong theme. localStorage is
-// only the fallback for when the page is served from cache.
+// Theme, font and font size belong to the screen in front of you: a small font
+// on the phone must not shrink the Mac's. They live in this browser's
+// localStorage, which wins. The server still keeps the account's last choice
+// (window.__WT_PREFS__, inlined into the HTML), but only as the starting look
+// for a device that has never chosen one. Snippets stay shared by the account.
 const PREFS_KEY = "wt.prefs.v1";
 const LEGACY_THEME_KEY = "wt.theme";
 const DEFAULT_PREFS = { themeId: "wt-dark", fontFamily: "jetbrains-mono", fontSize: 13 };
 const prefs = { ...DEFAULT_PREFS };
+// Per device: never taken from the account once this browser has its own.
+const DEVICE_PREF_KEYS = ["themeId", "fontFamily", "fontSize"];
 
 // Returns only the fields that are actually valid here — an unknown theme id
 // (a Gogh theme dropped from the curated list, say) falls back to the default
@@ -298,11 +303,12 @@ function loadPrefs() {
       else if (legacy === "dark") cached = { themeId: "wt-dark" };
     } catch (_) {}
   }
-  Object.assign(prefs, validPrefs(cached));
-  // Server last: it is per-account and therefore authoritative over a cache
-  // that belongs to whichever browser happens to be in front of you.
+  // Account first (snippets, and the look for a device with no choice yet),
+  // then this device's own look on top.
   Object.assign(prefs, validPrefs(window.__WT_PREFS__));
-  const wanted = (window.__WT_PREFS__ && window.__WT_PREFS__.themeId) || (cached && cached.themeId);
+  const local = validPrefs(cached);
+  for (const k of DEVICE_PREF_KEYS) if (k in local) prefs[k] = local[k];
+  const wanted = (cached && cached.themeId) || (window.__WT_PREFS__ && window.__WT_PREFS__.themeId);
   pendingThemeId = typeof wanted === "string" && !THEME_BY_ID.has(wanted) ? wanted : null;
 }
 
@@ -1197,6 +1203,18 @@ function cssEscape(s) {
 const IS_MAC = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "");
 // Phones and tablets have no Cmd/Ctrl to hold, so there a plain tap opens a link.
 const IS_TOUCH = window.matchMedia(TOUCH_MQ).matches;
+// What this device is called on the others ("also on iPhone"). An iPad's
+// Safari claims to be a Mac; its touch screen gives it away.
+const DEVICE_LABEL = (() => {
+  const ua = navigator.userAgent || "";
+  if (/iPhone/.test(ua)) return "iPhone";
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "iPad";
+  if (/Android/.test(ua)) return "Android";
+  if (/Macintosh/.test(ua)) return "Mac";
+  if (/Windows/.test(ua)) return "Windows";
+  if (/Linux/.test(ua)) return "Linux";
+  return "Browser";
+})();
 const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 function linkClickOk(e) { return IS_TOUCH || (IS_MAC ? e.metaKey : e.ctrlKey); }
@@ -1460,7 +1478,41 @@ class Pane {
     }, { passive: true });
 
     this.installTouchScroll();
+    this.installPinchZoom();
     installContextMenu(this);
+  }
+
+  // Two fingers pinch the font size, for this device only (prefs are per
+  // device). Applied while the fingers move, in whole pixels, at most every
+  // 60ms: each step refits the terminal and resizes the shell.
+  installPinchZoom() {
+    if (!IS_TOUCH) return;
+    let d0 = 0, base = 0, last = 0, timer = null, want = 0;
+    const dist = (e) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    const apply = () => {
+      timer = null;
+      if (want && want !== prefs.fontSize) { setFont({ fontSize: want }); this.flashStatus(`Font ${want}px`); }
+      last = performance.now();
+    };
+    this.host.addEventListener("touchstart", (e) => {
+      if (e.touches.length !== 2) return;
+      d0 = dist(e);
+      base = prefs.fontSize;
+    }, { passive: true });
+    this.host.addEventListener("touchmove", (e) => {
+      if (e.touches.length !== 2 || !d0) return;
+      e.preventDefault();
+      want = Math.max(FONT_SIZE_MIN, Math.min(FONT_SIZE_MAX, Math.round(base * dist(e) / d0)));
+      if (want === prefs.fontSize || timer) return;
+      timer = setTimeout(apply, Math.max(0, 60 - (performance.now() - last)));
+    }, { passive: false });
+    const end = (e) => {
+      if (!d0 || (e.touches && e.touches.length >= 2)) return;
+      d0 = 0;
+      if (timer) { clearTimeout(timer); apply(); }
+    };
+    this.host.addEventListener("touchend", end, { passive: true });
+    this.host.addEventListener("touchcancel", end, { passive: true });
   }
 
   // "connected" is the normal state and not worth a row of the screen: the
@@ -1546,6 +1598,7 @@ class Pane {
         leave: () => { this.host.title = ""; },
       }));
     } catch (_) {}
+    try { installFileLinks(this); } catch (_) {}
     try {
       this.search = new A.Search();
       this.term.loadAddon(this.search);
@@ -2226,6 +2279,7 @@ class Pane {
     // link the server skips to the current screen. ?noflow on the page URL
     // turns it off, for comparing.
     if (!/[?&]noflow\b/.test(location.search)) url += "&flow=1";
+    url += "&dev=" + encodeURIComponent(DEVICE_LABEL);
     this._rx = 0; this._rxAcked = 0;
     if (this.sessionId) url += `&session=${encodeURIComponent(this.sessionId)}`;
     else if (this.initialCwd) url += `&cwd=${encodeURIComponent(this.initialCwd)}`;
@@ -2255,6 +2309,7 @@ class Pane {
     ws.onerror = () => this.setStatus("connection error", true);
     ws.onclose = (e) => {
       if (this._keepaliveTimer) { clearInterval(this._keepaliveTimer); this._keepaliveTimer = null; }
+      if (this.peers && this.peers.length) { this.peers = []; scheduleTabRender(); }
       if (this.disposed) return;
       // Codes that mean "don't reconnect": 1000 (normal), 4002 (session destroyed by us),
       // 1008 (auth) — auth means session expired, send to login.
@@ -2334,6 +2389,11 @@ class Pane {
         try { this.term.write(`\r\n\x1b[33m[exited code=${m.exitCode ?? "?"}]\x1b[0m\r\n`); } catch (_) {}
         this.setStatus(`exited (code=${m.exitCode ?? "?"})`);
         closeExitedPane(this);
+      } else if (m.t === "peers") {
+        // The other devices that have this same shell open right now.
+        this.peers = Array.isArray(m.others) ? m.others.filter((x) => typeof x === "string").slice(0, 8) : [];
+        this.sizeOwner = m.owner !== false;
+        scheduleTabRender();
       } else if (m.t === "pong") {
         this._pongAt = Date.now();
         if (this._pingSentAt) {
@@ -2576,6 +2636,8 @@ class Pane {
   sendInput(d) {
     if (!d) return;
     if (isBrokenMouseReport(d)) return;
+    // Typing here is the answer to whatever it was waiting for.
+    if (this.attention) { this.attention = null; scheduleTabRender(); }
     this.predict(d);
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       try { this.ws.send(JSON.stringify({ t: "i", d })); } catch (_) {}
@@ -3079,7 +3141,14 @@ function renameTab(tabId, name) {
 // and the close button's armed "Close?" state through updates.
 const _tabEls = new Map();    // tab id -> .tab element
 const _chipEls = new Map();   // group id -> .tab-group-chip element
-const TAB_PART_ORDER = ["tab-dot", "tab-name", "tab-progress", "tab-close"];
+const TAB_PART_ORDER = ["tab-dot", "tab-name", "tab-progress", "tab-peers", "tab-close"];
+
+// Devices other than this one that have any of the tab's shells open.
+function tabPeers(t) {
+  const set = new Set();
+  forEachPane(t.layoutRoot, (p) => { for (const d of p.peers || []) set.add(d); });
+  return [...set];
+}
 const TRANSIENT_CLASSES = ["dragging", "drop-before", "drop-after", "drop-into"];
 
 function setClass(el, base) {
@@ -3161,7 +3230,7 @@ function renderTab(t, i, g, showClose) {
   const dot = tabPart(el, "tab-dot", "span", !!st);
   if (dot) {
     if (dot.className !== "tab-dot " + st) dot.className = "tab-dot " + st;
-    setTitle(dot, { running: "Running", failed: "Last command failed", unseen: "New output" }[st]);
+    setTitle(dot, { attention: "Waiting for you", running: "Running", failed: "Last command failed", unseen: "New output" }[st]);
   }
   const name = tabPart(el, "tab-name", "span", true);
   const label = tabDisplayName(t);
@@ -3175,6 +3244,14 @@ function renderTab(t, i, g, showClose) {
     const pc = "tab-progress" + (prog.state === 2 ? " error" : "");
     if (pr.className !== pc) pr.className = pc;
     setText(pr, prog.state === 2 ? "✕" : prog.state === 3 ? "…" : prog.pct + "%");
+  }
+
+  const peers = tabPeers(t);
+  const pe = tabPart(el, "tab-peers", "span", peers.length > 0);
+  if (pe) {
+    const key = peers.join(",");
+    if (pe.dataset.k !== key) { pe.dataset.k = key; pe.innerHTML = icon("devices", 12); }
+    setTitle(pe, "Also open on " + peers.join(", "));
   }
 
   const close = tabPart(el, "tab-close", "button", showClose);
@@ -3210,7 +3287,222 @@ function renderTabBar() {
   let same = cur.length === want.length;
   for (let k = 0; same && k < want.length; k++) same = cur[k] === want[k];
   if (!same) list.replaceChildren(...want);
+  updateTabSwitch();
   reportTabsToNative();
+}
+
+// ---------------------------------------------------------------------------
+// Phone tab switcher
+// ---------------------------------------------------------------------------
+// On a phone the tab strip is a row of slivers: hard to read, and the close
+// buttons sit right under the thumb. Under 600px wide the CSS hides the strip
+// and shows one button with the current tab's name and the count; tapping it
+// opens a list (like "Open existing session") and a horizontal swipe on it
+// steps to the previous / next tab.
+function updateTabSwitch() {
+  const btn = document.getElementById("tab-switch");
+  if (!btn) return;
+  const t = currentTab();
+  const idx = t ? tabs.indexOf(t) : -1;
+  const nameEl = btn.querySelector(".tab-switch-name");
+  const countEl = btn.querySelector(".tab-switch-count");
+  const others = tabs.filter((x) => x.id !== activeTabId).map(tabStatus);
+  const st = others.includes("attention") ? " has-attention" : others.some(Boolean) ? " has-news" : "";
+  if (btn.className !== "tab-switch" + st) btn.className = "tab-switch" + st;
+  if (nameEl) nameEl.textContent = t ? tabDisplayName(t) : "";
+  if (countEl) countEl.textContent = tabs.length > 1 ? (idx + 1) + "/" + tabs.length : "";
+  const sheet = document.getElementById("tab-sheet-list");
+  if (sheet) renderTabSheetRows(sheet);
+}
+
+function stepTab(dir) {
+  if (tabs.length < 2) return;
+  const idx = tabs.findIndex((t) => t.id === activeTabId);
+  const next = tabs[(idx + dir + tabs.length) % tabs.length];
+  if (next) activateTab(next.id);
+}
+
+function renderTabSheetRows(list) {
+  list.innerHTML = "";
+  tabs.forEach((t, i) => {
+    const row = document.createElement("div");
+    row.className = "sess-row tab-sheet-row" + (t.id === activeTabId ? " current" : "");
+    row.setAttribute("role", "button");
+    row.tabIndex = 0;
+    const st = tabStatus(t);
+    const g = groupOf(t);
+    let pane = firstLeaf(t.layoutRoot);
+    let panes = 0;
+    forEachPane(t.layoutRoot, () => { panes++; });
+    const info = [String(i + 1)];
+    let waiting = null;
+    forEachPane(t.layoutRoot, (p) => { if (p.attention && !waiting) waiting = p.attention; });
+    if (waiting) info.push(waiting);
+    const peers = tabPeers(t);
+    if (peers.length) info.push("also on " + peers.join(", "));
+    if (g && g.name) info.push(g.name);
+    if (panes > 1) info.push(panes + " panes");
+    if (pane && pane.cwd) info.push(pane.cwd.replace(/^\/(Users|home)\/[^/]+/, "~"));
+    row.innerHTML =
+      '<span class="sess-id">' + (st ? '<span class="tab-dot ' + st + '"></span>' : "") +
+        (g ? '<span class="tab-sheet-group" style="background:' + groupHex(g) + '"></span>' : "") +
+        escapeHtml(tabDisplayName(t)) + "</span>" +
+      '<span class="sess-info">' + escapeHtml(info.join(" · ")) + "</span>" +
+      (t.id === activeTabId ? '<span class="sess-tag own">current</span>' : "");
+    if (tabs.length > 1) {
+      const kill = document.createElement("button");
+      kill.type = "button";
+      kill.className = "sess-kill";
+      kill.title = "Close this tab (tap twice)";
+      kill.setAttribute("aria-label", "Close tab");
+      kill.innerHTML = icon("x", 14);
+      kill.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (confirmCloseTap(kill)) closeTab(t.id);   // re-renders this list
+      });
+      row.appendChild(kill);
+    }
+    // Long-press (or right-click) renames: the strip's double-click has no
+    // equivalent on a phone.
+    let lp = null, lpFired = false, lpFrom = null;
+    const lpCancel = () => { if (lp) { clearTimeout(lp); lp = null; } };
+    const rename = () => { closeTabSheet(); openRenameEditor(t.id); };
+    row.addEventListener("touchstart", (e) => {
+      if (e.target.closest(".sess-kill")) return;
+      const p = e.touches[0];
+      lpFrom = { x: p.clientX, y: p.clientY };
+      lpFired = false;
+      lpCancel();
+      lp = setTimeout(() => { lp = null; lpFired = true; rename(); }, 550);
+    }, { passive: true });
+    row.addEventListener("touchmove", (e) => {
+      const p = e.touches[0];
+      if (lpFrom && Math.abs(p.clientX - lpFrom.x) + Math.abs(p.clientY - lpFrom.y) > 10) lpCancel();
+    }, { passive: true });
+    row.addEventListener("touchend", lpCancel, { passive: true });
+    row.addEventListener("touchcancel", lpCancel, { passive: true });
+    row.addEventListener("contextmenu", (e) => { e.preventDefault(); lpCancel(); rename(); });
+    row.addEventListener("click", () => {
+      if (lpFired) { lpFired = false; return; }
+      closeTabSheet();
+      if (t.id !== activeTabId) activateTab(t.id);
+      else refocusTerminal();
+    });
+    row.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === row) row.click(); });
+    list.appendChild(row);
+  });
+}
+
+function closeTabSheet() {
+  const root = document.getElementById("modal-root");
+  if (root && root.querySelector("#tab-sheet-list")) root.innerHTML = "";
+  document.removeEventListener("keydown", tabSheetKey, true);
+}
+function tabSheetKey(e) { if (e.key === "Escape") closeTabSheet(); }
+
+function openTabSheet() {
+  const root = document.getElementById("modal-root") || (() => {
+    const d = document.createElement("div"); d.id = "modal-root"; document.body.appendChild(d); return d;
+  })();
+  root.innerHTML = "";
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  const card = document.createElement("div");
+  card.className = "modal-card tab-sheet";
+  card.innerHTML =
+    "<h2>Tabs</h2>" +
+    '<div class="modal-sub">Hold a tab to rename it</div>' +
+    '<div class="sess-list" id="tab-sheet-list"></div>' +
+    '<div class="modal-actions">' +
+      '<button class="modal-btn ghost" data-act="cancel">Close</button>' +
+      '<button class="modal-btn" data-act="new">' + icon("plus", 14) + " New tab</button>" +
+    "</div>";
+  bg.appendChild(card);
+  root.appendChild(bg);
+  renderTabSheetRows(card.querySelector("#tab-sheet-list"));
+  const cur = card.querySelector(".tab-sheet-row.current");
+  if (cur) cur.scrollIntoView({ block: "nearest" });
+  card.querySelector('[data-act="cancel"]').addEventListener("click", () => { closeTabSheet(); refocusTerminal(); });
+  card.querySelector('[data-act="new"]').addEventListener("click", () => {
+    closeTabSheet();
+    const t = createTab();
+    activateTab(t.id);
+  });
+  bg.addEventListener("click", (e) => { if (e.target === bg) { closeTabSheet(); refocusTerminal(); } });
+  document.addEventListener("keydown", tabSheetKey, true);
+}
+
+// Shared shells have one size, the device in use. Using this page — mouse,
+// touch, a key, coming back to the window — takes it back for the panes on
+// screen, so a shell left phone-sized redraws for this screen at once.
+let _claimAt = 0;
+function claimSize() {
+  const now = Date.now();
+  if (now - _claimAt < 400) return;
+  _claimAt = now;
+  if (document.hidden) return;
+  for (const t of tabs) forEachPane(t.layoutRoot, (p) => {
+    if (p.sizeOwner !== false || !p.isOnScreen()) return;
+    const ws = p.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    p.sizeOwner = true;   // optimistic; the server confirms with "peers"
+    try { ws.send(JSON.stringify({ t: "claim" })); } catch (_) {}
+  });
+}
+function initSizeClaim() {
+  for (const ev of ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"]) {
+    window.addEventListener(ev, claimSize, { capture: true, passive: true });
+  }
+  window.addEventListener("focus", claimSize);
+  document.addEventListener("visibilitychange", claimSize);
+}
+
+// A notification tap (sw.js) or a #session=… link: show the tab holding that
+// shell.
+function focusSession(id) {
+  if (typeof id !== "string" || !id) return false;
+  for (const t of tabs) {
+    let hit = false;
+    forEachPane(t.layoutRoot, (p) => { if (p.sessionId === id) hit = true; });
+    if (hit) { activateTab(t.id); return true; }
+  }
+  return false;
+}
+function initSessionLinks() {
+  const m = /(?:^|[#&])session=([A-Za-z0-9_-]{8,64})/.exec(location.hash || "");
+  if (m) {
+    focusSession(m[1]);
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("message", (e) => {
+      if (e.data && e.data.type === "wt:open-session") focusSession(e.data.session);
+    });
+  }
+}
+
+function initTabSwitch() {
+  const btn = document.getElementById("tab-switch");
+  if (!btn) return;
+  let sx = 0, sy = 0, swiped = false;
+  btn.addEventListener("touchstart", (e) => {
+    const p = e.touches[0];
+    sx = p.clientX; sy = p.clientY; swiped = false;
+  }, { passive: true });
+  btn.addEventListener("touchend", (e) => {
+    const p = e.changedTouches[0];
+    const dx = p.clientX - sx, dy = p.clientY - sy;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      swiped = true;
+      stepTab(dx < 0 ? 1 : -1);    // swipe left = next, like paging
+    }
+  }, { passive: true });
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (swiped) { swiped = false; return; }
+    openTabSheet();
+  });
+  updateTabSwitch();
 }
 
 // Move tab `tabId` to sit at `targetIdx` in the tabs array (index in the
@@ -3555,9 +3847,22 @@ window.addEventListener("resize", () =>
   requestAnimationFrame(() => forEachPane(getLayoutRoot(), (p) => p.fitDebounced())),
 );
 
-function bootFresh() {
+function newTerminalTab() {
   const tab = createTab();
   activateTab(tab.id);
+}
+
+// Opening the app with nothing to restore: if shells are already alive on the
+// server, ask — a new terminal, or one (or all) of those — instead of starting
+// yet another shell every launch. With none alive there is nothing to ask.
+async function bootFresh() {
+  let list = [];
+  try {
+    const r = await fetch("/api/sessions", { credentials: "include" });
+    if (r.ok) list = ((await r.json()).sessions || []).filter((x) => !x.exited);
+  } catch (_) {}
+  if (!list.length || tabs.length) { if (!tabs.length) newTerminalTab(); return; }
+  openExistingSessionModal({ start: true, list });
 }
 
 // ---------------------------------------------------------------------------
@@ -3636,12 +3941,16 @@ function scheduleTabRender() {
 }
 
 function tabStatus(t) {
-  let running = false, failed = false, unseen = false;
+  let running = false, failed = false, unseen = false, attention = false;
   forEachPane(t.layoutRoot, (p) => {
+    if (p.attention) attention = true;
     if (p.running) running = true;
     if (p.failedUnseen) failed = true;
     if (p.unseen) unseen = true;
   });
+  // A program asked for you (Claude Code waiting or asking permission): above
+  // everything, because nothing moves on until you answer.
+  if (attention) return "attention";
   if (running) return "running";
   if (failed) return "failed";
   if (unseen && t.id !== activeTabId) return "unseen";
@@ -3682,6 +3991,9 @@ function notify(pane, title, body, explicit) {
   // The iOS/Mac app is left as it was; WKWebView's focus is not reliable.
   const unfocused = !(IS_NATIVE && window.__WT_NATIVE__.platform === "ios") && !document.hasFocus();
   if (pane.isOnScreen() && !unfocused) return;
+  // A program's own notification (Claude Code: "needs your permission",
+  // "waiting for your input") marks the tab until you type in it.
+  if (explicit) { pane.attention = title; scheduleTabRender(); }
   const t = tabOfPane(pane);
   const where = t ? tabDisplayName(t) : "Terminal";
   const fullTitle = `${where} · ${title}`;
@@ -4259,6 +4571,230 @@ function urlAtPoint(pane, x, y) {
   return all.length === 1 ? trimUrl(all[0][0]) : null;
 }
 
+// ---------------------------------------------------------------------------
+// Files named in the output: tap (or Cmd/Ctrl+click) a path to see it
+// ---------------------------------------------------------------------------
+// Candidates are absolute paths, ~/paths and relative paths with a slash or an
+// extension; each is checked against the server (and cached) before it is
+// shown as a link, so ordinary words never light up.
+const FILE_RE = /(?:~|\.{1,2})?\/?[\w.@+-]+(?:\/[\w.@+-]+)*/g;
+const _fileStat = new Map();   // resolved path -> { at, info|null }
+
+function fileCandidates(text) {
+  const out = [];
+  for (const m of text.matchAll(FILE_RE)) {
+    let p = m[0], start = m.index;
+    p = p.replace(/[.,;:]+$/, "");
+    if (p.length < 3 || /^\d+(\.\d+)*$/.test(p)) continue;
+    const pathLike = p.includes("/") || /\.[A-Za-z][A-Za-z0-9]{0,7}$/.test(p);
+    if (!pathLike) continue;
+    // Part of a URL: the URL link handles it.
+    const before = text.slice(0, start);
+    if (/[a-z]+:\/\/\S*$/i.test(before)) continue;
+    out.push({ text: p, start, end: start + p.length });
+  }
+  return out;
+}
+
+function resolvePanePath(pane, p) {
+  if (p.startsWith("/") || p.startsWith("~")) return p;
+  if (!pane.cwd) return null;
+  const parts = (pane.cwd + "/" + p).split("/");
+  const st = [];
+  for (const x of parts) { if (!x || x === ".") continue; if (x === "..") st.pop(); else st.push(x); }
+  return "/" + st.join("/");
+}
+
+async function statFiles(paths) {
+  const now = Date.now();
+  const need = paths.filter((p) => { const c = _fileStat.get(p); return !c || now - c.at > 30000; });
+  if (need.length) {
+    try {
+      const r = await fetch("/api/file/stat", {
+        method: "POST", credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ paths: need.slice(0, 40) }),
+      });
+      const j = r.ok ? await r.json() : { files: {} };
+      for (const p of need) _fileStat.set(p, { at: now, info: (j.files || {})[p] || null });
+    } catch (_) { return {}; }
+  }
+  const out = {};
+  for (const p of paths) { const c = _fileStat.get(p); if (c && c.info) out[p] = c.info; }
+  return out;
+}
+
+function installFileLinks(pane) {
+  const term = pane.term;
+  if (!term || !term.registerLinkProvider) return;
+  term.registerLinkProvider({
+    provideLinks(y, cb) {
+      const line = term.buffer.active.getLine(y - 1);
+      if (!line) return cb(undefined);
+      const text = line.translateToString(true);
+      const cands = fileCandidates(text).map((c) => ({ ...c, abs: resolvePanePath(pane, c.text) })).filter((c) => c.abs);
+      if (!cands.length) return cb(undefined);
+      statFiles(cands.map((c) => c.abs)).then((found) => {
+        const links = cands.filter((c) => found[c.abs]).map((c) => ({
+          range: { start: { x: c.start + 1, y }, end: { x: c.end, y } },
+          text: c.text,
+          decorations: { underline: true, pointerCursor: true },
+          activate: (e) => { if (linkClickOk(e)) openFileViewer(found[c.abs]); },
+          hover: () => { if (!IS_TOUCH) pane.host.title = (IS_MAC ? "⌘" : "Ctrl") + "+click to open the file"; },
+          leave: () => { pane.host.title = ""; },
+        }));
+        cb(links.length ? links : undefined);
+      });
+    },
+  });
+}
+
+function fileAtPoint(pane, x, y) {
+  const hit = lineAtPoint(pane, x, y);
+  if (!hit) return null;
+  const cands = fileCandidates(hit.text);
+  const under = cands.find((c) => hit.offset >= c.start && hit.offset < c.end);
+  return under ? under.text : null;
+}
+
+async function openFileByName(pane, name) {
+  const abs = resolvePanePath(pane, name);
+  if (!abs) { pane.flashStatus("No directory known for this pane"); return; }
+  const found = await statFiles([abs]);
+  if (!found[abs]) { pane.flashStatus("No such file: " + name); return; }
+  openFileViewer(found[abs]);
+}
+
+function fmtBytes(n) {
+  if (n < 1024) return n + " B";
+  if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+  return (n / 1048576).toFixed(1) + " MB";
+}
+
+// Saving a file must never navigate: in the iOS app and the home-screen app a
+// download link opens the file in place of the terminal, with no way back. So
+// the bytes are fetched here, then handed to the share sheet (phone: Save to
+// Files, AirDrop…) or saved from a blob URL (desktop).
+const FILE_PREFETCH_MAX = 25 * 1024 * 1024;
+
+function copyFileText(text) {
+  if (IS_NATIVE) nativePost({ type: "copy", text });
+  else copyText(text);
+}
+
+function openFileViewer(info) {
+  const root = document.getElementById("modal-root") || (() => {
+    const d = document.createElement("div"); d.id = "modal-root"; document.body.appendChild(d); return d;
+  })();
+  root.innerHTML = "";
+  const src = "/api/file?path=" + encodeURIComponent(info.path);
+  const name = info.path.split("/").pop();
+  const share = (IS_TOUCH || IS_NATIVE) && typeof navigator.share === "function";
+  const copyable = info.kind === "text" || info.kind === "image";
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  const card = document.createElement("div");
+  card.className = "modal-card modal-card-wide file-viewer";
+  card.innerHTML =
+    '<h2 class="fv-name"></h2><div class="modal-sub fv-path"></div><div class="fv-body"></div>' +
+    '<div class="modal-actions fv-actions">' +
+      (copyable ? '<button class="modal-btn ghost" data-act="copy">' + icon("copy", 14) + " Copy</button>" : "") +
+      '<button class="modal-btn ghost" data-act="copy-path">' + icon("link", 14) + " Copy path</button>" +
+      '<button class="modal-btn ghost" data-act="save">' + icon("download", 14) + (share ? " Share" : " Download") + "</button>" +
+      '<button class="modal-btn" data-act="close">Close</button>' +
+    "</div>";
+  card.querySelector(".fv-name").textContent = name;
+  card.querySelector(".fv-path").textContent = info.path + " · " + fmtBytes(info.size);
+  const body = card.querySelector(".fv-body");
+  const status = (msg) => {
+    let el = card.querySelector(".fv-status");
+    if (!el) { el = document.createElement("div"); el.className = "fv-status"; card.querySelector(".fv-actions").before(el); }
+    el.textContent = msg;
+    clearTimeout(el._t);
+    el._t = setTimeout(() => { el.textContent = ""; }, 3000);
+  };
+
+  // The whole file, fetched once up front (when small enough) so that Share
+  // runs inside the tap: iOS refuses navigator.share() after an await.
+  let blob = null, blobP = null;
+  const getBlob = () => blobP || (blobP = fetch(src, { credentials: "include" })
+    .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.blob(); })
+    .then((b) => (blob = b)));
+  if (info.size <= FILE_PREFETCH_MAX) getBlob().catch(() => {});
+
+  if (info.kind === "image") {
+    const img = document.createElement("img"); img.src = src; img.alt = name; body.appendChild(img);
+  } else if (info.kind === "video" || info.kind === "audio") {
+    const m = document.createElement(info.kind); m.src = src; m.controls = true; m.playsInline = true; body.appendChild(m);
+  } else if (info.kind === "pdf") {
+    const f = document.createElement("iframe"); f.src = src; f.title = name; f.className = "fv-pdf"; body.appendChild(f);
+  } else if (info.kind === "text") {
+    const pre = document.createElement("pre");
+    pre.textContent = "Loading…";
+    body.appendChild(pre);
+    const LIMIT = 512 * 1024;
+    fetch(src, { credentials: "include", headers: { Range: "bytes=0-" + (LIMIT - 1) } })
+      .then((r) => r.text())
+      .then((t) => { pre.textContent = t + (info.size > LIMIT ? "\n\n[… " + fmtBytes(info.size - LIMIT) + " more — save it to see it all]" : ""); })
+      .catch((e) => { pre.textContent = "Could not read it: " + e.message; });
+  } else {
+    const p = document.createElement("div"); p.className = "empty"; p.textContent = "Binary file — save it to open it."; body.appendChild(p);
+  }
+  bg.appendChild(card);
+  root.appendChild(bg);
+
+  const save = async () => {
+    try {
+      const b = blob || await getBlob();
+      const file = new File([b], name, { type: b.type || "application/octet-stream" });
+      if (share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+        try { await navigator.share({ files: [file] }); return; }
+        catch (e) {
+          if (e && e.name === "AbortError") return;                       // closed the sheet
+          if (e && e.name === "NotAllowedError") { status("Tap Share again"); return; }
+        }
+      }
+      const u = URL.createObjectURL(file);
+      const a = document.createElement("a");
+      a.href = u; a.download = name; a.style.display = "none";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(u), 60000);
+      status("Saved " + name);
+    } catch (e) {
+      status("Could not save: " + (e && e.message || e));
+    }
+  };
+  const copy = async () => {
+    try {
+      if (info.kind === "image" && navigator.clipboard && window.ClipboardItem && !IS_NATIVE) {
+        // Safari wants the item handed over in the tap, as a promise.
+        const type = (blob && blob.type) || info.type;
+        await navigator.clipboard.write([new ClipboardItem({ [type]: blob ? blob : getBlob() })]);
+        status("Image copied");
+        return;
+      }
+      if (info.kind === "image") { copyFileText(info.path); status("Path copied (images can't be copied here)"); return; }
+      const b = blob || await getBlob();
+      const text = await b.text();
+      copyFileText(text);
+      status("Copied · " + text.length + " characters");
+    } catch (e) {
+      copyFileText(info.path);
+      status("Copied the path instead");
+    }
+  };
+
+  const close = () => { root.innerHTML = ""; document.removeEventListener("keydown", esc, true); refocusTerminal(); };
+  const esc = (e) => { if (e.key === "Escape") close(); };
+  card.querySelector('[data-act="close"]').addEventListener("click", close);
+  card.querySelector('[data-act="save"]').addEventListener("click", save);
+  card.querySelector('[data-act="copy-path"]').addEventListener("click", () => { copyFileText(info.path); status("Path copied"); });
+  const cp = card.querySelector('[data-act="copy"]');
+  if (cp) cp.addEventListener("click", copy);
+  bg.addEventListener("click", (e) => { if (e.target === bg) close(); });
+  document.addEventListener("keydown", esc, true);
+}
+
 // Whole scrollback as plain text, soft-wrapped rows joined.
 function bufferText(term, maxLines) {
   const buf = term.buffer.active;
@@ -4319,8 +4855,10 @@ function openContextMenu(pane, x, y) {
   setActive(pane);
   const sel = pane.term && pane.term.getSelection ? pane.term.getSelection() : "";
   const url = urlAtPoint(pane, x, y);
+  const filePath = url ? null : fileAtPoint(pane, x, y);
   const items = [];
   if (url) items.push(["open-link", "link", "Open link"], ["copy-link", "copy", "Copy link"]);
+  if (filePath) items.push(["open-file", "file", "Open file"]);
   if (sel) items.push(["copy", "copy", "Copy"]);
   if (!IS_NATIVE || IS_TOUCH) items.push(["select", "copy", "Select text"]);
   items.push(["paste", "clipboard", "Paste"]);
@@ -4345,6 +4883,9 @@ function openContextMenu(pane, x, y) {
     closeContextMenu();
     if (act === "open-link") {
       openLink(url);
+      return;
+    } else if (act === "open-file") {
+      openFileByName(pane, filePath);
       return;
     } else if (act === "copy-link") {
       if (IS_NATIVE) nativePost({ type: "copy", text: url });
@@ -4464,6 +5005,9 @@ function installContextMenu(pane) {
     const tab = createTab();
     activateTab(tab.id);
   });
+  initTabSwitch();
+  initSessionLinks();
+  initSizeClaim();
 
   installEchoClickGuard();
   installTabBarDelegates();
@@ -4650,18 +5194,22 @@ function escClose(ev) { if (ev.key === "Escape") closeMenu(); }
 // ---------------------------------------------------------------------------
 // "Open existing session…" modal
 // ---------------------------------------------------------------------------
-async function openExistingSessionModal() {
-  let payload;
-  try {
-    const r = await fetch("/api/sessions", { credentials: "include" });
-    payload = await r.json();
-  } catch (e) {
-    alert("Failed to fetch sessions: " + e.message);
-    return;
+async function openExistingSessionModal(opts) {
+  const start = !!(opts && opts.start);
+  let list = opts && opts.list;
+  if (!list) {
+    let payload;
+    try {
+      const r = await fetch("/api/sessions", { credentials: "include" });
+      payload = await r.json();
+    } catch (e) {
+      alert("Failed to fetch sessions: " + e.message);
+      return;
+    }
+    list = (payload && payload.sessions) || [];
   }
-  const list = (payload && payload.sessions) || [];
   // Sessions already attached elsewhere (e.g. another tab/device) are still
-  // attachable — joining them will boot the previous attachment with code 4001.
+  // attachable — joining them shares the shell with that device; nobody is disconnected.
   const ownIds = new Set();
   forEachPane(getLayoutRoot(), (p) => p.sessionId && ownIds.add(p.sessionId));
   // Also consider the other tabs' panes
@@ -4676,12 +5224,18 @@ async function openExistingSessionModal() {
   overlay.className = "modal-bg";
 
   const card = document.createElement("div");
-  card.className = "modal-card";
-  card.innerHTML =
-    '<h2>Open existing session</h2>' +
-    '<div class="modal-sub">PTYs alive on the server right now (' + list.length + ' total)</div>' +
-    '<div class="sess-list" id="sess-list"></div>' +
-    '<div class="modal-actions"><button class="modal-btn ghost" data-act="cancel">Cancel</button></div>';
+  card.className = "modal-card" + (start ? " start-card" : "");
+  card.innerHTML = start
+    ? '<h2>Open a terminal</h2>' +
+      '<div class="modal-sub">' + list.length + (list.length === 1 ? " shell is" : " shells are") + ' still running. Pick one to continue, or start a new one.</div>' +
+      '<div class="sess-list" id="sess-list"></div>' +
+      '<div class="modal-actions">' +
+        (list.length > 1 ? '<button class="modal-btn ghost" data-act="all">Open all</button>' : "") +
+        '<button class="modal-btn" data-act="new">' + icon("plus", 14) + ' New terminal</button></div>'
+    : '<h2>Open existing session</h2>' +
+      '<div class="modal-sub">PTYs alive on the server right now (' + list.length + ' total)</div>' +
+      '<div class="sess-list" id="sess-list"></div>' +
+      '<div class="modal-actions"><button class="modal-btn ghost" data-act="cancel">Cancel</button></div>';
   overlay.appendChild(card);
   root.appendChild(overlay);
 
@@ -4694,6 +5248,7 @@ async function openExistingSessionModal() {
       // inside a button is not valid HTML.
       const row = document.createElement("div");
       row.className = "sess-row";
+      row.dataset.sid = s.id;
       row.setAttribute("role", "button");
       row.tabIndex = 0;
       row.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === row) row.click(); });
@@ -4735,6 +5290,8 @@ async function openExistingSessionModal() {
           }
         }
         row.remove();
+        // Start screen with every shell closed: nothing left to pick.
+        if (start && !sessList.querySelector(".sess-row")) { closeModal(); newTerminalTab(); }
       });
       row.appendChild(kill);
       row.addEventListener("click", () => {
@@ -4749,6 +5306,23 @@ async function openExistingSessionModal() {
   }
 
   const closeModal = () => { root.innerHTML = ""; document.removeEventListener("keydown", onEsc, true); };
+  if (start) {
+    // No tabs behind it: the start screen only goes away by choosing.
+    const openSession = (x) => {
+      const pane = new Pane(x.id);
+      return createTab({ name: x.tabName || ("session " + x.id.slice(0, 6)), custom: !!x.tabName, layoutRoot: pane });
+    };
+    card.querySelector('[data-act="new"]').addEventListener("click", () => { closeModal(); newTerminalTab(); });
+    const all = card.querySelector('[data-act="all"]');
+    if (all) all.addEventListener("click", () => {
+      closeModal();
+      const ids = new Set([...sessList.querySelectorAll(".sess-row")].map((r) => r.dataset.sid));
+      let first = null;
+      for (const x of list) if (ids.has(x.id)) { const t = openSession(x); if (!first) first = t; }
+      if (first) activateTab(first.id); else newTerminalTab();
+    });
+    return;
+  }
   function onEsc(ev) { if (ev.key === "Escape") closeModal(); }
   card.querySelector('button[data-act="cancel"]').addEventListener("click", closeModal);
   overlay.addEventListener("click", (e) => { if (e.target === overlay) closeModal(); });
